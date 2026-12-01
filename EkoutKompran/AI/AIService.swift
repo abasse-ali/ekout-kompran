@@ -88,7 +88,7 @@ final class AIService {
     }
 
     private func produce(kind: AIKind, id: UUID, transcript: String, client: NvidiaClient, forceNotes: Bool) async throws -> String {
-        let source = try await source(for: id, transcript: transcript, client: client, forceNotes: forceNotes)
+        let source = try await makeSource(for: id, transcript: transcript, client: client, forceNotes: forceNotes)
         let title = store.session(id)?.title ?? ""
         let messages: [AIChatMessage]
         if kind == .answer {
@@ -100,7 +100,7 @@ final class AIService {
     }
 
     /// The transcript itself, or (when too long) detailed notes taken part by part.
-    private func source(for id: UUID, transcript: String, client: NvidiaClient, forceNotes: Bool) async throws -> AISource {
+    private func makeSource(for id: UUID, transcript: String, client: NvidiaClient, forceNotes: Bool) async throws -> AISource {
         if !forceNotes && transcript.count <= AIPrompts.directLimit {
             return AISource(text: transcript, isNotes: false)
         }
