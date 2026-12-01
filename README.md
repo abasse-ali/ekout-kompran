@@ -28,7 +28,7 @@ Autres : repères ★ pendant l'enregistrement, recherche dans la transcription,
 
 ## Installer l'app sur l'iPhone (depuis Windows, gratuit)
 
-1. **Récupérer l'IPA** : onglet *Actions* du dépôt GitHub → dernier build réussi → artefact `EkoutKompran-ipa` (zip contenant `EkoutKompran.ipa`).
+1. **Récupérer l'IPA** : onglet *Actions* du dépôt GitHub → dernier build réussi → artefact `EkoutKompran-ipa` (zip contenant l'IPA).
 2. **Installer Sideloadly** sur le PC : <https://sideloadly.io> (il faut aussi iTunes et iCloud pour Windows, versions du site d'Apple et non du Microsoft Store, comme indiqué par Sideloadly).
 3. Brancher l'iPhone en USB, faire « Se fier à cet ordinateur ».
 4. Dans Sideloadly : glisser `EkoutKompran.ipa`, saisir ton identifiant Apple, cliquer **Start**.
