@@ -27,6 +27,36 @@ jobs:
       - name: Select Xcode 26.6
         run: sudo xcode-select -s /Applications/Xcode_26.6.app
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # WebTrad (https://github.com/abasse-ali/WebTrad) is included at its latest published
+      # iPhone version: same native code and same web code (web.zip) as its own WebTrad.ipa.
+      - name: Fetch WebTrad
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          TAG=$(gh release view --repo abasse-ali/WebTrad --json tagName -q .tagName)
+          echo "WebTrad $TAG"
+          rm -rf vendor && mkdir -p vendor
+          git clone --quiet --depth 1 --branch "$TAG" https://github.com/abasse-ali/WebTrad.git vendor/WebTrad
+          cd vendor/WebTrad
+          npm ci --no-audit --no-fund
+          mkdir -p /tmp/webtrad
+          if gh release download "$TAG" --repo abasse-ali/WebTrad --pattern web.zip --dir /tmp/webtrad; then
+            rm -rf dist && mkdir dist && unzip -q /tmp/webtrad/web.zip -d dist
+          else
+            WEB_BUILD="${TAG#ios-}" npm run build
+          fi
+          test -f dist/index.html
+          npx cap sync ios
+          ls ios/App/App
+          test -f ios/App/App/public/index.html
+          test -f ios/App/App/capacitor.config.json
+          cat ios/App/App/capacitor.config.json
+
       - name: Install XcodeGen
         run: brew install xcodegen
 
@@ -37,7 +67,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .spm
-          key: spm-${{ hashFiles('project.yml') }}
+          key: spm-${{ hashFiles('project.yml', 'vendor/WebTrad/ios/App/CapApp-SPM/Package.swift') }}
 
       - name: Build (unsigned)
         run: |
@@ -52,6 +82,7 @@ jobs:
             -derivedDataPath build \
             -skipPackagePluginValidation \
             -skipMacroValidation \
+            CURRENT_PROJECT_VERSION=${{ github.run_number }} \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             build > build.log 2>&1
           STATUS=$?

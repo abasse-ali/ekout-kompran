@@ -1,8 +1,20 @@
-# Ekout Kompran
+# Mes Applis : Ekout Kompran + WebTrad
 
-App iPhone (iOS 26+) de **transcription en temps réel, en continu**, avec **résumé et rédaction par IA**.
+Une seule app iPhone (iOS 26+), donc **une seule place** sur les 3 qu'autorise un identifiant Apple gratuit, qui contient deux apps. Au démarrage, un menu demande laquelle lancer :
 
-## Ce que fait l'app
+- **Ekout Kompran** : transcription en temps réel, en continu, avec résumé et rédaction par IA (détails ci-dessous).
+- **WebTrad** : l'app iPhone de [WebTrad](https://github.com/abasse-ali/WebTrad), incluse dans sa **dernière version publiée** au moment de la compilation (même code natif, même code web, mises à jour automatiques du code web conservées).
+
+**Revenir au menu** : appui long avec **3 doigts** n'importe où, bouton ⊞ dans Ekout Kompran, ou fermer puis rouvrir l'app.
+Une seule app tourne à la fois. Un enregistrement Ekout continue quand on revient au menu, mais WebTrad ne s'ouvre pas pendant un enregistrement, car les deux se disputeraient le son de l'iPhone. Quitter WebTrad le ferme complètement ; ses chapitres restent enregistrés.
+
+> Les données sont propres à cette app : une ancienne installation séparée de WebTrad garde les siennes. Pour les récupérer, utilise la sauvegarde de WebTrad (Réglages → exporter, puis importer ici).
+
+## Ekout Kompran
+
+App de **transcription en temps réel, en continu**, avec **résumé et rédaction par IA**.
+
+### Ce que fait Ekout Kompran
 
 | Étape | Comment | Internet ? |
 |---|---|---|
@@ -41,5 +53,6 @@ Autres : repères ★ pendant l'enregistrement, recherche dans la transcription,
 ## Développement
 
 - Projet généré par [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`project.yml`), compilé sans signature par GitHub Actions (`.github/workflows/build-ipa.yml`, runner macOS 26 / Xcode 26.6).
-- Dépendance : [FluidAudio](https://github.com/FluidInference/FluidAudio) 0.18.5 (Parakeet + diarisation CoreML).
+- Dépendances : [FluidAudio](https://github.com/FluidInference/FluidAudio) 0.18.5 (Parakeet + diarisation CoreML) ; WebTrad via Capacitor 8 (le CI clone WebTrad à sa dernière release `ios-N`, récupère son `web.zip`, lance `npx cap sync ios`, puis intègre `public/`, `capacitor.config.json` et le paquet `CapApp-SPM`).
+- Menu et hébergement de WebTrad : `EkoutKompran/Hub/`.
 - Code dans `EkoutKompran/` : `Audio/` (micro, WAV, lecteur), `Transcription/` (direct, précise, arrière-plan), `AI/` (client NVIDIA, prompts), `Views/` (SwiftUI).

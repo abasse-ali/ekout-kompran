@@ -146,6 +146,16 @@ final class AudioRecorder: @unchecked Sendable {
         ) { [weak self] _ in
             self?.restartEngine(rebuild: true)
         })
+        // Something else in the app changed the audio session (e.g. a player): take the microphone back.
+        observers.append(center.addObserver(
+            forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            guard let self, self.running, !self.paused else { return }
+            if AVAudioSession.sharedInstance().category != .record {
+                try? self.configureSession()
+                self.restartEngine(rebuild: false)
+            }
+        })
         observers.append(center.addObserver(
             forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
         ) { [weak self] _ in

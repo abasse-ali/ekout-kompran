@@ -4,6 +4,7 @@ struct HomeView: View {
     @Environment(SessionStore.self) private var store
     @Environment(AppSettings.self) private var settings
     @Environment(PreciseEngine.self) private var precise
+    @Environment(Hub.self) private var hub
     @Binding var showSettings: Bool
     let startRecording: () -> Void
 
@@ -41,6 +42,14 @@ struct HomeView: View {
         }
         .navigationTitle("Ekout Kompran")
         .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button {
+                    hub.requestLauncher()
+                } label: {
+                    Image(systemName: "square.grid.2x2")
+                }
+                .accessibilityLabel("Mes applis")
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     showSettings = true

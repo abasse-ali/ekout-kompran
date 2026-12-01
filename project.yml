@@ -20,20 +20,36 @@ packages:
   FluidAudio:
     url: https://github.com/FluidInference/FluidAudio.git
     exactVersion: 0.18.5
+  # WebTrad (Capacitor + its native plugins). vendor/WebTrad is fetched by the CI
+  # at its latest published iPhone version (see .github/workflows/build-ipa.yml).
+  CapApp-SPM:
+    path: vendor/WebTrad/ios/App/CapApp-SPM
 targets:
   EkoutKompran:
     type: application
     platform: iOS
     sources:
       - path: EkoutKompran
+      # WebTrad's web code, copied as the folder "public" at the root of the app (Capacitor's default).
+      - path: vendor/WebTrad/ios/App/App/public
+        type: folder
+        buildPhase: resources
+      - path: vendor/WebTrad/ios/App/App/capacitor.config.json
+        buildPhase: resources
+      - path: vendor/WebTrad/ios/App/App/config.xml
+        buildPhase: resources
+        optional: true
     dependencies:
       - package: FluidAudio
         product: FluidAudio
+      - package: CapApp-SPM
+        product: CapApp-SPM
     scheme: {}
     info:
       path: EkoutKompran/Info.plist
       properties:
-        CFBundleDisplayName: Ekout Kompran
+        CFBundleDisplayName: Mes Applis
+        CFBundleDevelopmentRegion: fr
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSRequiresIPhoneOS: true
@@ -51,6 +67,10 @@ targets:
           - UIInterfaceOrientationLandscapeRight
         NSMicrophoneUsageDescription: "Le micro sert à enregistrer et transcrire tes cours, réunions et entretiens."
         NSSpeechRecognitionUsageDescription: "La reconnaissance vocale de l'iPhone sert à afficher la transcription en direct, sans envoyer l'audio sur internet."
+        NSPhotoLibraryUsageDescription: "WebTrad : choisir les images d'un chapitre à traduire."
+        NSPhotoLibraryAddUsageDescription: "WebTrad : enregistrer les pages traduites dans tes photos."
+        NSCameraUsageDescription: "WebTrad : photographier une page à traduire."
+        UIViewControllerBasedStatusBarAppearance: true
         UIBackgroundModes:
           - audio
           - processing

@@ -1,0 +1,67 @@
+import Foundation
+import Observation
+
+enum HubScreen: Equatable {
+    case launcher
+    case ekout
+    case webtrad
+}
+
+/// One app installed on the iPhone, several apps inside: the menu shown at each launch
+/// decides which one really starts. Only one runs at a time (except an Ekout recording,
+/// which keeps going in the background).
+@MainActor
+@Observable
+final class Hub {
+    var screen: HubScreen = .launcher
+    var confirmLeaveWebTrad = false
+    var notice: String?
+    private(set) var isClosingWebTrad = false
+
+    private let recorder: RecordingController
+
+    init(recorder: RecordingController) {
+        self.recorder = recorder
+    }
+
+    func open(_ target: HubScreen) {
+        switch target {
+        case .launcher:
+            requestLauncher()
+        case .ekout:
+            screen = .ekout
+        case .webtrad:
+            guard !recorder.isRecording else {
+                notice = "Un enregistrement est en cours dans Ekout Kompran. Arrête-le avant d'ouvrir WebTrad : les deux se disputeraient le son de l'iPhone."
+                return
+            }
+            guard WebTradContainer.shared.isBundled else {
+                notice = "WebTrad n'est pas inclus dans cette version de l'app."
+                return
+            }
+            screen = .webtrad
+        }
+    }
+
+    /// Back to the menu (three-finger long press, or the button in Ekout).
+    func requestLauncher() {
+        switch screen {
+        case .launcher:
+            return
+        case .ekout:
+            screen = .launcher
+        case .webtrad:
+            // WebTrad is showing its own window (in-app browser…): it must be closed first.
+            guard !WebTradContainer.shared.isPresentingSomething, !isClosingWebTrad else { return }
+            confirmLeaveWebTrad = true
+        }
+    }
+
+    func leaveWebTrad() async {
+        guard !isClosingWebTrad else { return }
+        isClosingWebTrad = true
+        await WebTradContainer.shared.close()
+        screen = .launcher
+        isClosingWebTrad = false
+    }
+}
