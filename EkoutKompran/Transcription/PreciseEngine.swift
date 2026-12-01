@@ -35,6 +35,7 @@ final class PreciseEngine {
 
     private let store: SessionStore
     private let settings: AppSettings
+    private let titler: AutoTitler
 
     @ObservationIgnored private var asr: AsrManager?
     @ObservationIgnored private var asrChoice: PreciseModelChoice?
@@ -42,9 +43,10 @@ final class PreciseEngine {
     @ObservationIgnored private var worker: Task<Void, Never>?
     private let background: ContinuedWork
 
-    init(store: SessionStore, settings: AppSettings) {
+    init(store: SessionStore, settings: AppSettings, titler: AutoTitler) {
         self.store = store
         self.settings = settings
+        self.titler = titler
         self.background = ContinuedWork()
     }
 
@@ -197,6 +199,7 @@ final class PreciseEngine {
                 session.state = .ready
                 session.lastError = nil
             }
+            titler.refresh(id)
 
             if compress, url.pathExtension.lowercased() == "wav" {
                 setStage("Compression de l'audio…", progress: 1)

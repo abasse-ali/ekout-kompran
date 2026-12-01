@@ -174,41 +174,40 @@ struct LiveView: View {
     // MARK: Controls
 
     private var controls: some View {
-        HStack(spacing: 14) {
-            Button {
+        HStack(alignment: .top, spacing: 0) {
+            RoundControl(
+                systemImage: rec.isPaused ? "play.fill" : "pause.fill",
+                label: rec.isPaused ? "Reprendre" : "Pause",
+                tint: rec.isPaused ? .orange : .primary
+            ) {
                 rec.togglePause()
-            } label: {
-                Label(rec.isPaused ? "Reprendre" : "Pause", systemImage: rec.isPaused ? "play.fill" : "pause.fill")
-                    .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.bordered)
+            .frame(maxWidth: .infinity)
 
-            Button {
+            StopControl {
+                confirmStop = true
+            }
+            .frame(maxWidth: .infinity)
+
+            RoundControl(
+                systemImage: markerFlash ? "star.fill" : "star",
+                label: markerFlash ? "Marqué" : "Repère",
+                tint: markerFlash ? .yellow : .primary
+            ) {
                 rec.addMarker()
                 markerFlash = true
                 Task {
                     try? await Task.sleep(for: .seconds(1))
                     markerFlash = false
                 }
-            } label: {
-                Label(markerFlash ? "Marqué" : "Repère", systemImage: markerFlash ? "star.fill" : "star")
-                    .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.bordered)
+            .frame(maxWidth: .infinity)
             .sensoryFeedback(.success, trigger: rec.markers.count)
-
-            Button {
-                confirmStop = true
-            } label: {
-                Label("Arrêter", systemImage: "stop.fill")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.borderedProminent)
-            .tint(.red)
         }
-        .controlSize(.large)
         .disabled(!rec.isRecording || rec.isStopping)
-        .padding()
+        .opacity(rec.isRecording ? 1 : 0.5)
+        .padding(.top, 16)
+        .padding(.bottom, 8)
         .overlay {
             if rec.isStopping {
                 ProgressView("Finalisation…")
@@ -216,6 +215,71 @@ struct LiveView: View {
                     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
             }
         }
+    }
+}
+
+/// Round button with its label underneath (pause, marker).
+private struct RoundControl: View {
+    let systemImage: String
+    let label: String
+    let tint: Color
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 8) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 24, weight: .semibold))
+                    .foregroundStyle(tint)
+                    .frame(width: 64, height: 64)
+                    .background(Color(.tertiarySystemFill), in: Circle())
+                Text(label)
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressScale())
+        .accessibilityLabel(label)
+    }
+}
+
+/// The stop button, like the system recorder: a red square in a ring.
+private struct StopControl: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 8) {
+                ZStack {
+                    Circle()
+                        .strokeBorder(Color.primary.opacity(0.85), lineWidth: 4)
+                        .frame(width: 80, height: 80)
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(Color.red)
+                        .frame(width: 32, height: 32)
+                }
+                Text("Arrêter")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.red)
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressScale())
+        .accessibilityLabel("Arrêter l'enregistrement")
+    }
+}
+
+private struct PressScale: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.92 : 1)
+            .opacity(configuration.isPressed ? 0.8 : 1)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }
 

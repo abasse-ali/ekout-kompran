@@ -5,6 +5,7 @@ struct SessionDetailView: View {
 
     @Environment(SessionStore.self) private var store
     @Environment(PreciseEngine.self) private var precise
+    @Environment(AutoTitler.self) private var titler
     @Environment(\.dismiss) private var dismiss
 
     private enum Tab: Hashable { case transcript, ai }
@@ -43,9 +44,15 @@ struct SessionDetailView: View {
                 AIPane(session: session)
             }
         }
-        .navigationTitle(session.title)
+        .navigationTitle(titleBinding)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            if titler.working.contains(sessionID) {
+                ToolbarItem(placement: .topBarTrailing) {
+                    ProgressView()
+                        .accessibilityLabel("Titre en cours")
+                }
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 menu(session)
             }
@@ -64,8 +71,7 @@ struct SessionDetailView: View {
         .alert("Renommer", isPresented: $showRename) {
             TextField("Titre", text: $newTitle)
             Button("Enregistrer") {
-                let title = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !title.isEmpty { store.update(sessionID) { $0.title = title } }
+                rename(to: newTitle)
             }
             Button("Annuler", role: .cancel) {}
         }
@@ -81,6 +87,22 @@ struct SessionDetailView: View {
         }
     }
 
+    /// Tapping the title in the bar lets the user rename the recording.
+    private var titleBinding: Binding<String> {
+        Binding(
+            get: { store.session(sessionID)?.title ?? "" },
+            set: { rename(to: $0) })
+    }
+
+    private func rename(to value: String) {
+        let title = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty, title != store.session(sessionID)?.title else { return }
+        store.update(sessionID) { session in
+            session.title = title
+            session.titleIsCustom = true
+        }
+    }
+
     private func menu(_ session: RecordingSession) -> some View {
         Menu {
             Button {
@@ -89,6 +111,13 @@ struct SessionDetailView: View {
             } label: {
                 Label("Renommer", systemImage: "pencil")
             }
+            Button {
+                store.update(session.id) { $0.titleIsCustom = false }
+                titler.refresh(session.id, force: true)
+            } label: {
+                Label("Titre automatique", systemImage: "sparkles")
+            }
+            .disabled(session.bestSegments.isEmpty || titler.working.contains(session.id))
             if !session.speakerKeys.isEmpty {
                 Button {
                     showSpeakers = true
@@ -155,7 +184,7 @@ struct TranscriptPane: View {
         List {
             Section {
                 PreciseStatus(session: session)
-                if session.preciseSegments != nil {
+                if session.preciseSegments != nil && !session.liveSegments.isEmpty {
                     Picker("Version", selection: $usePrecise) {
                         Text("Précise").tag(true)
                         Text("Direct").tag(false)
@@ -184,7 +213,9 @@ struct TranscriptPane: View {
                 if segments.isEmpty {
                     Text(precise.isPending(session.id)
                          ? "La transcription précise est en cours…"
-                         : "Aucun texte. Lance la transcription précise depuis le menu ⋯.")
+                         : session.isImported
+                            ? "Fichier importé : lance la transcription précise ci-dessus."
+                            : "Aucun texte. Lance la transcription précise depuis le menu ⋯.")
                         .foregroundStyle(.secondary)
                 } else if filtered.isEmpty {
                     Text("Aucun résultat pour « \(search) ».")

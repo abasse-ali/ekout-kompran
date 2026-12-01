@@ -59,6 +59,7 @@ final class AppSettings {
     var diarization: Bool { didSet { defaults.set(diarization, forKey: "diarization") } }
     var compressAudio: Bool { didSet { defaults.set(compressAudio, forKey: "compressAudio") } }
     var preciseModelsReady: Bool { didSet { defaults.set(preciseModelsReady, forKey: "preciseModelsReady") } }
+    var autoTitle: Bool { didSet { defaults.set(autoTitle, forKey: "autoTitle") } }
 
     init() {
         let d = UserDefaults.standard
@@ -72,6 +73,7 @@ final class AppSettings {
             "diarization": true,
             "compressAudio": true,
             "preciseModelsReady": false,
+            "autoTitle": true,
         ])
         apiKey = Keychain.get(account: "nvidia-api-key") ?? ""
         aiModel = d.string(forKey: "aiModel") ?? AppSettings.defaultModel
@@ -84,6 +86,7 @@ final class AppSettings {
         diarization = d.bool(forKey: "diarization")
         compressAudio = d.bool(forKey: "compressAudio")
         preciseModelsReady = d.bool(forKey: "preciseModelsReady")
+        autoTitle = d.bool(forKey: "autoTitle")
     }
 
     var hasAPIKey: Bool { !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }

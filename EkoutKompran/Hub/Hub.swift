@@ -16,6 +16,7 @@ final class Hub {
     var screen: HubScreen = .launcher
     var confirmLeaveWebTrad = false
     var notice: String?
+    var noticeTitle = "Pas maintenant"
     private(set) var isClosingWebTrad = false
 
     private let recorder: RecordingController
@@ -32,10 +33,12 @@ final class Hub {
             screen = .ekout
         case .webtrad:
             guard !recorder.isRecording else {
+                noticeTitle = "Pas maintenant"
                 notice = "Un enregistrement est en cours dans Ekout Kompran. Arrête-le avant d'ouvrir WebTrad : les deux se disputeraient le son de l'iPhone."
                 return
             }
             guard WebTradContainer.shared.isBundled else {
+                noticeTitle = "Pas maintenant"
                 notice = "WebTrad n'est pas inclus dans cette version de l'app."
                 return
             }
@@ -55,6 +58,11 @@ final class Hub {
             guard !WebTradContainer.shared.isPresentingSomething, !isClosingWebTrad else { return }
             confirmLeaveWebTrad = true
         }
+    }
+
+    func inform(_ title: String, _ message: String) {
+        noticeTitle = title
+        notice = message
     }
 
     func leaveWebTrad() async {

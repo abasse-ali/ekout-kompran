@@ -96,6 +96,11 @@ struct RecordingSession: Codable, Identifiable, Hashable, Sendable {
     var aiNotesKey: String? = nil
     var lastError: String? = nil
     var audioFile: String = "audio.wav"
+    /// The user named it: automatic titles never overwrite it.
+    var titleIsCustom: Bool = false
+    /// Imported from a file (no live transcript).
+    var isImported: Bool = false
+    var sourceName: String? = nil
 
     init(id: UUID = UUID(), title: String, createdAt: Date = Date(), liveLocale: String) {
         self.id = id
@@ -107,6 +112,7 @@ struct RecordingSession: Codable, Identifiable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case id, title, createdAt, duration, liveLocale, state, liveSegments, preciseSegments, preciseModel
         case speakerNames, markers, documents, chat, aiNotes, aiNotesKey, lastError, audioFile
+        case titleIsCustom, isImported, sourceName
     }
 
     /// Tolerant decoding: a field added in a later version never makes older files unreadable.
@@ -129,6 +135,9 @@ struct RecordingSession: Codable, Identifiable, Hashable, Sendable {
         aiNotesKey = try? c.decodeIfPresent(String.self, forKey: .aiNotesKey)
         lastError = try? c.decodeIfPresent(String.self, forKey: .lastError)
         audioFile = (try? c.decodeIfPresent(String.self, forKey: .audioFile)) ?? "audio.wav"
+        titleIsCustom = (try? c.decodeIfPresent(Bool.self, forKey: .titleIsCustom)) ?? false
+        isImported = (try? c.decodeIfPresent(Bool.self, forKey: .isImported)) ?? false
+        sourceName = try? c.decodeIfPresent(String.self, forKey: .sourceName)
     }
 
     /// Best transcript available: the precise one once it exists.

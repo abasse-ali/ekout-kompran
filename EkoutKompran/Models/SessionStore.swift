@@ -38,11 +38,12 @@ final class SessionStore {
 
     // MARK: Changes
 
-    func createSession(locale: String) -> RecordingSession {
+    func createSession(locale: String, title: String? = nil) -> RecordingSession {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "fr_FR")
         formatter.dateFormat = "d MMM yyyy 'à' HH:mm"
-        let session = RecordingSession(title: "Enregistrement du \(formatter.string(from: Date()))", liveLocale: locale)
+        let session = RecordingSession(
+            title: title ?? "Enregistrement du \(formatter.string(from: Date()))", liveLocale: locale)
         try? FileManager.default.createDirectory(at: folder(for: session.id), withIntermediateDirectories: true)
         sessions.insert(session, at: 0)
         write(session)

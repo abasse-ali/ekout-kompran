@@ -78,6 +78,18 @@ targets:
           - ekoutkompran.precise.*
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
+        # "Open in Mes Applis" / share sheet for audio and video files (imported into Ekout Kompran).
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Audio
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - public.audio
+          - CFBundleTypeName: Vidéo
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - public.movie
         ITSAppUsesNonExemptEncryption: false
     settings:
       base:

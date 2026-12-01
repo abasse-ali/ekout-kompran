@@ -81,6 +81,13 @@ struct SettingsView: View {
                     Text("Par défaut : Mistral Large (excellent en français). Si un modèle ne répond plus, choisis-en un autre dans la liste.")
                 }
 
+                // MARK: Titles
+                Section {
+                    Toggle("Titres automatiques selon le contenu", isOn: $settings.autoTitle)
+                } footer: {
+                    Text("Chaque enregistrement ou fichier importé reçoit un titre qui dit de quoi il parle : rédigé par le modèle d'IA si une clé NVIDIA est configurée, sinon tiré des mots-clés. Un titre que tu modifies toi-même n'est jamais remplacé.")
+                }
+
                 // MARK: Live
                 Section {
                     Picker("Langue au démarrage", selection: $settings.liveLocaleID) {

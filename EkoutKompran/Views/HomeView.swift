@@ -5,16 +5,30 @@ struct HomeView: View {
     @Environment(AppSettings.self) private var settings
     @Environment(PreciseEngine.self) private var precise
     @Environment(Hub.self) private var hub
+    @Environment(AudioImporter.self) private var importer
     @Binding var showSettings: Bool
     let startRecording: () -> Void
 
     @State private var pendingDelete: RecordingSession?
+    @State private var showImporter = false
 
     var body: some View {
         List {
             if !settings.preciseModelsReady || !settings.hasAPIKey {
                 Section {
                     SetupCard(showSettings: $showSettings)
+                }
+            }
+            if !importer.jobs.isEmpty {
+                Section("Import en cours") {
+                    ForEach(importer.jobs) { job in
+                        VStack(alignment: .leading, spacing: 6) {
+                            Label(job.name, systemImage: "square.and.arrow.down")
+                                .lineLimit(1)
+                            ProgressView(value: job.progress)
+                        }
+                        .padding(.vertical, 2)
+                    }
                 }
             }
             Section {
@@ -37,7 +51,7 @@ struct HomeView: View {
                 ContentUnavailableView(
                     "Aucun enregistrement",
                     systemImage: "waveform",
-                    description: Text("Appuie sur « Enregistrer » pour lancer une transcription en direct."))
+                    description: Text("« Enregistrer » lance une transcription en direct. « Importer » transcrit un fichier audio ou vidéo."))
             }
         }
         .navigationTitle("Ekout Kompran")
@@ -60,17 +74,51 @@ struct HomeView: View {
             }
         }
         .safeAreaInset(edge: .bottom) {
-            Button(action: startRecording) {
-                Label("Enregistrer", systemImage: "mic.fill")
-                    .font(.title3.weight(.semibold))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 8)
+            HStack(spacing: 12) {
+                Button {
+                    showImporter = true
+                } label: {
+                    Label("Importer", systemImage: "square.and.arrow.down")
+                        .font(.headline)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                }
+                .buttonStyle(.glass)
+
+                Button(action: startRecording) {
+                    Label("Enregistrer", systemImage: "mic.fill")
+                        .font(.headline)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                }
+                .buttonStyle(.glassProminent)
+                .tint(.red)
             }
-            .buttonStyle(.borderedProminent)
-            .tint(.red)
             .controlSize(.large)
             .padding(.horizontal)
             .padding(.bottom, 8)
+        }
+        .fileImporter(
+            isPresented: $showImporter,
+            allowedContentTypes: AudioImporter.contentTypes,
+            allowsMultipleSelection: true
+        ) { result in
+            switch result {
+            case .success(let urls):
+                importer.importFiles(urls)
+            case .failure(let error):
+                importer.errorMessage = "Import impossible : \(error.localizedDescription)"
+            }
+        }
+        .alert(
+            "Import",
+            isPresented: Binding(get: { importer.errorMessage != nil }, set: { if !$0 { importer.errorMessage = nil } })
+        ) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(importer.errorMessage ?? "")
         }
         .confirmationDialog(
             "Supprimer cet enregistrement ?",
@@ -120,6 +168,10 @@ struct SessionRow: View {
                 .font(.headline)
                 .lineLimit(2)
             HStack(spacing: 8) {
+                if session.isImported {
+                    Image(systemName: "square.and.arrow.down")
+                        .accessibilityLabel("Importé")
+                }
                 Text(Fmt.dateTime.string(from: session.createdAt))
                 Text("·")
                 Text(Fmt.duration(session.duration))

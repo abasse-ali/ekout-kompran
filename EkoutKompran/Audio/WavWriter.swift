@@ -38,7 +38,19 @@ final class WavWriter: @unchecked Sendable {
                 out[i] = Int16(clamped * 32767).littleEndian
             }
         }
-        return lock.withLock {
+        return write(data, samples: count)
+    }
+
+    /// Appends samples that are already 16 kHz mono 16-bit little-endian PCM (imports).
+    @discardableResult
+    func appendPCM16(_ data: Data) -> Int64 {
+        let count = data.count / 2
+        guard count > 0 else { return samplesWritten }
+        return write(data.prefix(count * 2), samples: count)
+    }
+
+    private func write(_ data: Data, samples count: Int) -> Int64 {
+        lock.withLock {
             let position = samples
             guard !closed else { return position }
             do {

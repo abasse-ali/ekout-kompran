@@ -26,6 +26,7 @@ final class RecordingController {
     private let store: SessionStore
     private let settings: AppSettings
     private let precise: PreciseEngine
+    private let titler: AutoTitler
 
     private let recorder = AudioRecorder()
     @ObservationIgnored private var writer: WavWriter?
@@ -37,10 +38,11 @@ final class RecordingController {
     @ObservationIgnored private var failures: [Date] = []
     @ObservationIgnored private var interrupted = false
 
-    init(store: SessionStore, settings: AppSettings, precise: PreciseEngine) {
+    init(store: SessionStore, settings: AppSettings, precise: PreciseEngine, titler: AutoTitler) {
         self.store = store
         self.settings = settings
         self.precise = precise
+        self.titler = titler
     }
 
     // MARK: Start / stop
@@ -151,6 +153,8 @@ final class RecordingController {
         sessionID = nil
         UIApplication.shared.isIdleTimerDisabled = false
 
+        // A first title from the live text; refined after the precise transcription.
+        titler.refresh(id)
         if settings.autoPrecise && duration >= 1 {
             precise.enqueue(id)
         }
