@@ -1,0 +1,9 @@
+*.xcodeproj/
+build/
+.spm/
+DerivedData/
+Payload/
+*.ipa
+.DS_Store
+xcuserdata/
+prompt.txt
