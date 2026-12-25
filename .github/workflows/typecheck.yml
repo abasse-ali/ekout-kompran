@@ -1,7 +1,7 @@
 name: Relecture
 on:
   push:
-    branches: ['lab/**']
+    branches: ['type/**']
 permissions:
   contents: read
 jobs:
