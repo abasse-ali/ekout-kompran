@@ -71,10 +71,14 @@ jobs:
       # Ready-made: on Intel Macs, Homebrew compiles it from its source (several minutes).
       - name: Install XcodeGen
         run: |
-          curl -sSL --fail --retry 3 -o /tmp/xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
-          echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  /tmp/xcodegen.zip" | shasum -a 256 -c
-          unzip -q /tmp/xcodegen.zip -d /tmp
-          echo "/tmp/xcodegen/bin" >> "$GITHUB_PATH"
+          URL=https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+          if curl -sSL --fail --retry 5 --retry-all-errors --connect-timeout 15 --max-time 90 -o /tmp/xcodegen.zip "$URL"; then
+            echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  /tmp/xcodegen.zip" | shasum -a 256 -c
+            unzip -q /tmp/xcodegen.zip -d /tmp
+            echo "/tmp/xcodegen/bin" >> "$GITHUB_PATH"
+          else
+            brew install xcodegen
+          fi
 
       - name: Generate Xcode project
         run: xcodegen generate
