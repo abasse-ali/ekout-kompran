@@ -230,7 +230,7 @@ private struct AISettings: View {
                 return text
             }
             let seconds = Date().timeIntervalSince(start)
-            testResult = "✓ \(answer.output) (\(String(format: "%.1f", seconds)) s, \(ModelPicker.shortName(answer.model)))"
+            testResult = "✓ \(answer.output) (\(seconds.formatted(.number.precision(.fractionLength(1)).locale(Locale(identifier: "fr_FR")))) s, \(ModelPicker.shortName(answer.model)))"
         } catch {
             testResult = "✗ \(error.localizedDescription)"
         }
