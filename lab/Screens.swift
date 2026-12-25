@@ -289,8 +289,10 @@ final class Screens: XCTestCase {
             ("Intelligence artificielle", "ia"), ("Titres et résumés", "titres"), ("Texte en direct", "direct"),
             ("Transcription précise", "precise"), ("Stockage", "stockage"),
         ] {
-            XCTAssertTrue(button(label).waitForExistence(timeout: 5), label)
-            button(label).tap()
+            // (The rows of the home screen, behind the sheet, hold such words too.)
+            let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", label)).firstMatch
+            XCTAssertTrue(row.waitForExistence(timeout: 5), label)
+            row.tap()
             pause(1.2)
             shot("a-reglages-\(name)")
             if name == "ia" { button("Tester").tap(); pause(8); shot("a-reglages-ia-test") }
