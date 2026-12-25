@@ -63,7 +63,7 @@ struct SessionDetailView: View {
             }
         }
         .onAppear { player.load(store.audioURL(for: session)) }
-        .onChange(of: session.audioFile) { player.load(store.audioURL(for: session)) }
+        .onChange(of: session.audioFile) { player.load(store.audioURL(for: session), goingOn: true) }
         .onDisappear { player.stop() }
         .sheet(isPresented: $showSpeakers) {
             SpeakersSheet(sessionID: sessionID)
