@@ -34,6 +34,24 @@ check("tous retirés : on redemande", ModelPicker.order(chosen: "", last: nil, c
 check("l'ancien modèle par défaut est reconnu", ModelPicker.retiredDefaults.contains("mistralai/mistral-large-4-1t-a52b"), true)
 check("nom court", ModelPicker.shortName(ultra), "nemotron-3-ultra-550b-a55b")
 
+// MARK: What to do after an error of NVIDIA
+
+let degraded = AIError.http(400, "Function id '87ea0ddc-cff1-4bca-bf8b-3bd98a35ddd0': DEGRADED function cannot be invoked")
+let notOpen = AIError.http(404, "Function 'b0fcd392': Not found for account")
+let busy = AIError.http(503, "ResourceExhausted: worker local total request limit reached")
+check("modèle en panne : un autre", AIError.fate(of: degraded), .another)
+check("modèle fermé à ce compte : plus demandé", AIError.fate(of: notOpen), .gone)
+check("modèle retiré : plus demandé", AIError.fate(of: AIError.http(410, "")), .gone)
+check("NVIDIA occupé : attendre", AIError.fate(of: busy), .busy)
+check("aucune réponse : un autre", AIError.fate(of: URLError(.timedOut)), .another)
+check("connexion perdue un instant : attendre", AIError.fate(of: URLError(.networkConnectionLost)), .busy)
+check("pas de réseau : inutile d'insister", AIError.fate(of: URLError(.notConnectedToInternet)), .hopeless)
+check("clé refusée : inutile d'insister", AIError.fate(of: AIError.http(401, "")), .hopeless)
+check("texte trop long : à couper, pas un autre modèle", AIError.fate(of: AIError.http(400, "This model's maximum context length is 131072 tokens.")), .hopeless)
+check("personne ne répond", AIError.verdict(on: [notOpen, degraded]).localizedDescription, AIError.noModel.localizedDescription)
+check("un modèle était seulement occupé", AIError.verdict(on: [notOpen, busy, degraded]).localizedDescription, busy.localizedDescription)
+check("tous refusent la clé", AIError.verdict(on: [AIError.http(403, ""), AIError.http(403, "")]).localizedDescription, AIError.http(403, "").localizedDescription)
+
 // MARK: Until when the app opens
 
 var calendar = Calendar(identifier: .gregorian)

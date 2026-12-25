@@ -14,7 +14,8 @@ final class ModelRouter {
     }
 
     /// Runs `work` until a model answers. `patience`: the waits before asking a busy model again
-    /// (seconds); `limit`: how many models are tried. Returns the answer and the model that gave it.
+    /// (seconds); `limit`: how many models may keep us waiting (a refusal takes no time: many models of
+    /// the catalog are not open to every account). Returns the answer and the model that gave it.
     func run<Output>(
         patience: [Double] = [3, 8, 20],
         limit: Int = 5,
@@ -22,38 +23,43 @@ final class ModelRouter {
         _ work: @MainActor (NvidiaClient) async throws -> Output
     ) async throws -> (output: Output, model: String) {
         let key = settings.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        var lastError: Error = AIError.noModel
-        for model in await models().prefix(limit) {
+        var failures: [Error] = []
+        var slow = 0
+        for model in await models() {
+            guard slow < limit else { break }
             let client = NvidiaClient(apiKey: key, model: model)
-            for attempt in 0...patience.count {
+            let asked = Date()
+            attempts: for attempt in 0...patience.count {
                 do {
                     let output = try await work(client)
                     settings.modelAnswered(model)
                     return (output, model)
                 } catch {
                     try Task.checkCancellation()
-                    lastError = error
-                    if ModelRouter.isGone(error) {
+                    switch AIError.fate(of: error) {
+                    case .hopeless:
+                        throw error
+                    case .gone:
                         settings.modelGone(model)
                         report("Modèle retiré par NVIDIA, essai avec un autre…")
-                        break
-                    }
-                    if ModelRouter.isRefusedHere(error) {
+                    case .another:
                         report("Essai avec un autre modèle…")
-                        break
-                    }
-                    guard ModelRouter.isTemporary(error) else { throw error }
-                    guard attempt < patience.count else {
+                    case .busy:
+                        if attempt < patience.count {
+                            let wait = patience[attempt]
+                            report("NVIDIA est occupé, nouvel essai dans \(Int(wait)) s…")
+                            try await Task.sleep(for: .seconds(wait))
+                            continue attempts
+                        }
                         report("NVIDIA est occupé, essai avec un autre modèle…")
-                        break
                     }
-                    let wait = patience[attempt]
-                    report("NVIDIA est occupé, nouvel essai dans \(Int(wait)) s…")
-                    try await Task.sleep(for: .seconds(wait))
+                    failures.append(error)
+                    break attempts
                 }
             }
+            if Date().timeIntervalSince(asked) > 5 { slow += 1 }
         }
-        throw lastError
+        throw AIError.verdict(on: failures)
     }
 
     /// The model asked first if a request were sent now (shown in the settings).
@@ -93,31 +99,5 @@ final class ModelRouter {
         } catch {
             return error
         }
-    }
-
-    // MARK: Errors
-
-    /// The model no longer exists for this account.
-    static func isGone(_ error: Error) -> Bool {
-        guard case AIError.http(let code, _) = error else { return false }
-        return code == 404 || code == 410
-    }
-
-    /// Another model may answer: not open to this account, or it wrote nothing.
-    static func isRefusedHere(_ error: Error) -> Bool {
-        switch error {
-        case AIError.http(403, _), AIError.empty: return true
-        default: return false
-        }
-    }
-
-    /// NVIDIA is overloaded, or the connection was lost for a moment (the phone was locked, a tunnel…).
-    static func isTemporary(_ error: Error) -> Bool {
-        if case AIError.http(let code, _) = error {
-            return code == 408 || code == 429 || (500...599).contains(code)
-        }
-        guard let error = error as? URLError else { return false }
-        return [.timedOut, .networkConnectionLost, .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed, .badServerResponse]
-            .contains(error.code)
     }
 }

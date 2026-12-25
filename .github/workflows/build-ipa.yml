@@ -34,7 +34,7 @@ jobs:
       - name: Check the logic
         run: |
           swiftc -swift-version 5 -o /tmp/checks Tests/main.swift \
-            EkoutKompran/AI/ModelPicker.swift EkoutKompran/Hub/Signature.swift EkoutKompran/Hub/UpdateWatch.swift \
+            EkoutKompran/AI/ModelPicker.swift EkoutKompran/AI/AIError.swift EkoutKompran/Hub/Signature.swift EkoutKompran/Hub/UpdateWatch.swift \
             EkoutKompran/Models/Models.swift EkoutKompran/Util/SessionSearch.swift EkoutKompran/Util/MarkdownBlock.swift
           /tmp/checks
 
