@@ -98,6 +98,29 @@ check("extrait coupé des deux côtés", cut.hasPrefix("…") && cut.hasSuffix("
 let bold = SessionSearch.highlighted("Le Budget, le budget.", "budget")
 check("mots en gras", bold.runs.filter { $0.inlinePresentationIntent == .stronglyEmphasized }.count, 2)
 
+// MARK: What the AI writes
+
+let written = MarkdownBlock.parse("""
+## À faire
+- [ ] Affiches
+- [x] Budget
+| Qui | Quoi | Quand |
+|---|:---:|---|
+| Camille | Planning \\| vacances | vendredi |
+| Sam | Compte rendu |
+Fin.
+```
+code | brut
+```
+""")
+check("texte en blocs", written, [
+    .heading(2, "À faire"), .bullet(0, "☐ Affiches"), .bullet(0, "☑ Budget"),
+    .table(["Qui", "Quoi", "Quand"], [["Camille", "Planning | vacances", "vendredi"], ["Sam", "Compte rendu", ""]]),
+    .paragraph("Fin."), .code("code | brut"),
+])
+check("une barre dans une phrase n'est pas un tableau", MarkdownBlock.parse("| seul"), [.paragraph("| seul")])
+check("bloc de code pas encore fermé (texte en train d'arriver)", MarkdownBlock.parse("```\nabc"), [.code("abc")])
+
 // MARK: Older files stay readable
 
 let old = #"{"id":"7B2D8E1C-5C52-4F0B-9C0B-0A1B2C3D4E5F","title":"Ancien","createdAt":"2026-11-02T10:00:00Z","state":"ready","liveSegments":[]}"#

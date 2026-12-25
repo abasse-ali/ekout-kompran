@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Small Markdown renderer for AI documents: headings, lists, quotes, rules, bold/italic.
+/// Small Markdown renderer for AI documents: headings, lists, quotes, tables, code, rules, bold/italic.
 struct MarkdownView: View {
     let text: String
 
@@ -45,6 +45,15 @@ struct MarkdownView: View {
             Divider()
         case .paragraph(let content):
             Text(Self.inline(content))
+        case .code(let content):
+            Text(content)
+                .font(.callout.monospaced())
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+        case .table(let header, let rows):
+            MarkdownTable(header: header, rows: rows)
+                .padding(.vertical, 4)
         case .space:
             Color.clear.frame(height: 2)
         }
@@ -64,63 +73,39 @@ struct MarkdownView: View {
     }
 }
 
-enum MarkdownBlock: Equatable {
-    case heading(Int, String)
-    case bullet(Int, String)
-    case numbered(Int, String, String)
-    case quote(String)
-    case rule
-    case paragraph(String)
-    case space
+/// A table: its columns share the width of the screen; past three, it scrolls sideways.
+private struct MarkdownTable: View {
+    let header: [String]
+    let rows: [[String]]
 
-    static func parse(_ text: String) -> [MarkdownBlock] {
-        var blocks: [MarkdownBlock] = []
-        for rawLine in text.components(separatedBy: .newlines) {
-            let leading = rawLine.prefix { $0 == " " || $0 == "\t" }.count
-            let indent = min(leading / 2, 4)
-            let line = rawLine.trimmingCharacters(in: .whitespaces)
-
-            if line.isEmpty {
-                if blocks.last != .space && !blocks.isEmpty { blocks.append(.space) }
-                continue
+    var body: some View {
+        if header.count <= 3 {
+            grid
+        } else {
+            ScrollView(.horizontal, showsIndicators: false) {
+                grid.frame(width: CGFloat(header.count) * 150)
             }
-            if line == "---" || line == "***" || line == "___" {
-                blocks.append(.rule)
-                continue
-            }
-            if line.hasPrefix("#") {
-                let level = line.prefix { $0 == "#" }.count
-                let content = line.dropFirst(level).trimmingCharacters(in: .whitespaces)
-                if level <= 6, !content.isEmpty {
-                    blocks.append(.heading(level, content))
-                    continue
-                }
-            }
-            if line.hasPrefix("- ") || line.hasPrefix("* ") || line.hasPrefix("• ") || line.hasPrefix("+ ") {
-                blocks.append(.bullet(indent, String(line.dropFirst(2))))
-                continue
-            }
-            if line.hasPrefix(">") {
-                blocks.append(.quote(line.dropFirst().trimmingCharacters(in: .whitespaces)))
-                continue
-            }
-            if let numbered = numberedItem(line) {
-                blocks.append(.numbered(indent, numbered.number, numbered.content))
-                continue
-            }
-            blocks.append(.paragraph(line))
         }
-        while blocks.last == .space { blocks.removeLast() }
-        return blocks
     }
 
-    private static func numberedItem(_ line: String) -> (number: String, content: String)? {
-        let digits = line.prefix { $0.isNumber }
-        guard !digits.isEmpty, digits.count <= 3 else { return nil }
-        let rest = line.dropFirst(digits.count)
-        guard let marker = rest.first, marker == "." || marker == ")" else { return nil }
-        let content = rest.dropFirst()
-        guard content.first == " " else { return nil }
-        return ("\(digits).", content.trimmingCharacters(in: .whitespaces))
+    private var grid: some View {
+        Grid(alignment: .topLeading, horizontalSpacing: 12, verticalSpacing: 8) {
+            GridRow { cells(header, bold: true) }
+            ForEach(rows.indices, id: \.self) { index in
+                Divider()
+                GridRow { cells(rows[index], bold: false) }
+            }
+        }
+        .font(.callout)
+        .padding(12)
+        .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    private func cells(_ texts: [String], bold: Bool) -> some View {
+        ForEach(texts.indices, id: \.self) { index in
+            Text(MarkdownView.inline(texts[index]))
+                .fontWeight(bold ? .semibold : .regular)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 }

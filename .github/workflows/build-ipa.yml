@@ -35,7 +35,7 @@ jobs:
         run: |
           swiftc -swift-version 5 -o /tmp/checks Tests/main.swift \
             EkoutKompran/AI/ModelPicker.swift EkoutKompran/Hub/Signature.swift EkoutKompran/Hub/UpdateWatch.swift \
-            EkoutKompran/Models/Models.swift EkoutKompran/Util/SessionSearch.swift
+            EkoutKompran/Models/Models.swift EkoutKompran/Util/SessionSearch.swift EkoutKompran/Util/MarkdownBlock.swift
           /tmp/checks
 
       - uses: actions/setup-node@v4

@@ -169,7 +169,7 @@ struct SettingsView: View {
                     if let free = Storage.free {
                         LabeledContent("Libre sur l'iPhone", value: Fmt.bytes(free))
                     }
-                    Text("L'audio est aussi accessible dans l'app Fichiers > Sur mon iPhone > Mes Applis.")
+                    Text("Tout est dans l'app Fichiers > Sur mon iPhone > Mes Applis > Sessions. Pour en garder une sauvegarde, copie ce dossier ailleurs (iCloud Drive, PC) ; remis au même endroit, tout revient à l'ouverture suivante de l'app.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
