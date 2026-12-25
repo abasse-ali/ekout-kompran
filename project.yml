@@ -77,6 +77,9 @@ targets:
         # iOS wants the app's own identifier in front (Sideloadly adds the team's to it).
         BGTaskSchedulerPermittedIdentifiers:
           - com.ekoutkompran.app.*
+        # To know whether AltStore is on the iPhone (AltStore.swift).
+        LSApplicationQueriesSchemes:
+          - altstore-classic
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
         # "Open in Mes Applis" / share sheet for audio and video files (imported into Ekout Kompran).

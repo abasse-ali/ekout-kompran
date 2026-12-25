@@ -143,9 +143,10 @@ jobs:
           path: build.log
           retention-days: 7
 
-  # Always at the same address: releases/latest/download/MesApplis.ipa. The app compares its own
-  # number with the latest release, and says when a newer version can be installed. Only for changes
-  # of this repository: WebTrad brings its own updates by itself, without a new installation.
+  # Always at the same addresses: releases/latest/download/MesApplis.ipa, and altstore.json, the catalog
+  # AltStore reads to install the new version from the iPhone itself. The app compares its own number
+  # with the latest release, and says when a newer version can be installed. Only for changes of this
+  # repository: WebTrad brings its own updates by itself, without a new installation.
   publish:
     needs: build
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
@@ -153,6 +154,8 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+
       - uses: actions/download-artifact@v4
         with:
           name: EkoutKompran-ipa
@@ -166,5 +169,6 @@ jobs:
           VERSION=$(unzip -p MesApplis.ipa Payload/EkoutKompran.app/Info.plist \
             | python3 -c "import plistlib, sys; print(plistlib.loads(sys.stdin.buffer.read())['CFBundleShortVersionString'])")
           printf '%s\n' "$MESSAGE" | grep -v '^Co-Authored-By:' > notes.md
-          gh release create "v$GITHUB_RUN_NUMBER" MesApplis.ipa -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+          python3 tools/altstore.py MesApplis.ipa "v$GITHUB_RUN_NUMBER" notes.md > altstore.json
+          gh release create "v$GITHUB_RUN_NUMBER" MesApplis.ipa altstore.json -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "Mes Applis $VERSION ($GITHUB_RUN_NUMBER)" --notes-file notes.md

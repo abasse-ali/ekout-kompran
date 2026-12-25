@@ -1,8 +1,8 @@
 import Foundation
 
 /// Until when iOS lets the app open. Signed with a free Apple ID it lasts seven days: the date is in
-/// the profile Sideloadly puts in the app. Past it, iOS says « Mes Applis » is no longer available;
-/// nothing is lost, and signing again (without deleting the app) brings everything back.
+/// the profile put in the app by Sideloadly or AltStore. Past it, iOS says « Mes Applis » is no longer
+/// available; nothing is lost, and signing again (without deleting the app) brings everything back.
 enum Signature {
     /// Nil when the app was signed another way (nothing to watch then).
     static let end: Date? = {
@@ -11,6 +11,30 @@ enum Signature {
         else { return nil }
         return expiry(in: data)
     }()
+
+    /// AltStore leaves this key in every app it signs. It then renews the app from outside, without
+    /// touching it: the date in the app stays the first one, and the real one is only known by AltStore.
+    static let byAltStore = Bundle.main.object(forInfoDictionaryKey: "ALTBundleIdentifier") != nil
+
+    enum Situation: Equatable {
+        case until(Date)
+        /// Renewed since or not, it opens at least until then.
+        case atLeast(Date)
+        /// It still opens after its date: AltStore renewed it.
+        case renewed
+    }
+
+    static func situation(_ end: Date, byAltStore: Bool, now: Date = Date()) -> Situation {
+        guard byAltStore else { return .until(end) }
+        return end > now ? .atLeast(end) : .renewed
+    }
+
+    /// When to think of AltStore, whatever it did meanwhile: a day before the first end, then every six days.
+    static func weekly(from end: Date, count: Int, now: Date = Date()) -> [Date] {
+        let first = end.addingTimeInterval(-86_400), period = 6 * 86_400.0
+        let gone = max(0, (now.timeIntervalSince(first) / period).rounded(.up))
+        return (0..<count).map { first.addingTimeInterval((gone + Double($0)) * period) }
+    }
 
     /// The profile is a signed envelope around a plain property list.
     static func expiry(in profile: Data) -> Date? {

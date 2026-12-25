@@ -104,6 +104,13 @@ check("rappel en journée : inchangé", Signature.daytime(date(30, 14), calendar
 check("rappel tard le soir : avancé", Signature.daytime(date(30, 23), calendar: calendar), date(30, 20, 30))
 check("rappel la nuit : la veille au soir", Signature.daytime(date(30, 5), calendar: calendar), date(29, 20, 30))
 
+check("signée par Sideloadly : date exacte", Signature.situation(end, byAltStore: false, now: date(24, 9)), .until(end))
+check("signée par AltStore : au moins jusque-là", Signature.situation(end, byAltStore: true, now: date(31, 8)), .atLeast(end))
+check("ouverte après sa date : renouvelée par AltStore", Signature.situation(end, byAltStore: true, now: date(31, 10)), .renewed)
+let start = date(8, 9)
+check("AltStore : la veille, puis tous les six jours", Signature.weekly(from: start, count: 3, now: date(2, 9)), [date(7, 9), date(13, 9), date(19, 9)])
+check("AltStore : le rappel suivant seulement", Signature.weekly(from: start, count: 2, now: date(14, 9)), [date(19, 9), date(25, 9)])
+
 // MARK: A newer version
 
 let page = #"{"tag_name":"v57","name":"Mes Applis","body":"Ekout Kompran 1.2 : idées de demandes (#12)\n\n## Nouveau\n- Rien"}"#

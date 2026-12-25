@@ -68,7 +68,7 @@ struct LauncherView: View {
             .padding(.bottom, 30)
         }
         // Scrolled, the menu does not go under the clock.
-        .safeAreaInset(edge: .top, spacing: 0) {
+        .overlay(alignment: .top) {
             Color.clear.frame(height: 0).background(Color(.systemGroupedBackground))
         }
         .background(Color(.systemGroupedBackground).ignoresSafeArea())
@@ -89,23 +89,35 @@ struct LauncherView: View {
 private struct SignatureCard: View {
     @Environment(UpdateWatch.self) private var updates
     @State private var canAsk = false
+    @State private var hasAltStore = false
 
-    private var urgency: Signature.Urgency { Signature.end.map { Signature.urgency($0) } ?? .calm }
+    private var situation: Signature.Situation? {
+        Signature.end.map { Signature.situation($0, byAltStore: Signature.byAltStore) }
+    }
+
+    /// Never red with AltStore: it may have renewed the app without the app knowing.
+    private func urgency(_ situation: Signature.Situation?) -> Signature.Urgency {
+        switch situation {
+        case .until(let end): Signature.urgency(end)
+        case .atLeast(let end): Signature.urgency(end) == .calm ? .calm : .soon
+        case .renewed, nil: .calm
+        }
+    }
 
     var body: some View {
-        if Signature.end != nil || updates.available != nil {
+        let situation = self.situation
+        if situation != nil || updates.available != nil {
+            let urgency = self.urgency(situation)
             VStack(alignment: .leading, spacing: 10) {
-                if let end = Signature.end {
+                if let situation {
                     Label {
-                        Text(urgency == .calm ? "Installée jusqu'au \(Signature.day(end))" : "À renouveler avant \(Signature.day(end))")
+                        Text(title(situation, urgency))
                             .font(.subheadline.weight(.semibold))
                     } icon: {
                         Image(systemName: urgency == .calm ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
                             .foregroundStyle(urgency == .calm ? .green : urgency == .soon ? .orange : .red)
                     }
-                    Text(urgency == .calm
-                         ? "\(Signature.left(end).capitalizedFirst). Le PC la renouvelle tout seul quand il est allumé, Sideloadly lancé, avec l'iPhone branché ou sur le même Wi-Fi."
-                         : "\(Signature.left(end).capitalizedFirst). Branche l'iPhone au PC allumé, Sideloadly lancé : elle se renouvelle toute seule. Tes enregistrements et tes chapitres sont gardés, même après cette date : ne supprime pas l'app.")
+                    Text(advice(situation, urgency))
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                     if canAsk {
@@ -120,23 +132,40 @@ private struct SignatureCard: View {
                         }
                         .buttonStyle(.bordered)
                     }
+                    if updates.available == nil {
+                        if hasAltStore {
+                            altStoreButton("Ouvrir AltStore")
+                        } else if !Signature.byAltStore {
+                            Link(destination: AltStore.guide) {
+                                Label("Se passer du PC avec AltStore", systemImage: "wifi")
+                                    .font(.subheadline)
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                    }
                 }
                 if let release = updates.available {
-                    if Signature.end != nil { Divider() }
+                    if situation != nil { Divider() }
                     Label("Nouvelle version prête (\(release.number))", systemImage: "arrow.down.app.fill")
                         .font(.subheadline.weight(.semibold))
                     if !release.news.isEmpty {
                         Text(release.news)
                             .font(.footnote)
                     }
-                    Text("À installer depuis le PC : télécharge MesApplis.ipa, glisse-la dans Sideloadly, puis Start avec le même identifiant Apple. Tout ce qui est dans l'app est gardé.")
+                    Text(hasAltStore
+                         ? "Elle s'installe ici, sans PC : touche UPDATE dans AltStore, avec le Wi-Fi et LocalDevVPN. Tout ce qui est dans l'app est gardé."
+                         : "À installer depuis le PC : télécharge MesApplis.ipa, glisse-la dans Sideloadly, puis Start avec le même identifiant Apple. Tout ce qui est dans l'app est gardé.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
-                    ShareLink(item: UpdateWatch.page) {
-                        Label("M'envoyer le lien", systemImage: "square.and.arrow.up")
-                            .font(.subheadline)
+                    if hasAltStore {
+                        altStoreButton("Installer avec AltStore")
+                    } else {
+                        ShareLink(item: UpdateWatch.page) {
+                            Label("M'envoyer le lien", systemImage: "square.and.arrow.up")
+                                .font(.subheadline)
+                        }
+                        .buttonStyle(.bordered)
                     }
-                    .buttonStyle(.bordered)
                 }
             }
             .padding()
@@ -147,8 +176,42 @@ private struct SignatureCard: View {
                     RoundedRectangle(cornerRadius: 16).strokeBorder(urgency == .soon ? Color.orange : .red, lineWidth: 1.5)
                 }
             }
-            .task { canAsk = await Notifier.canAsk() }
+            .task {
+                hasAltStore = AltStore.isInstalled
+                canAsk = await Notifier.canAsk()
+            }
         }
+    }
+
+    private func title(_ situation: Signature.Situation, _ urgency: Signature.Urgency) -> String {
+        switch situation {
+        case .until(let end): urgency == .calm ? "Installée jusqu'au \(Signature.day(end))" : "À renouveler avant \(Signature.day(end))"
+        case .atLeast(let end): "Installée au moins jusqu'au \(Signature.day(end))"
+        case .renewed: "Renouvelée par AltStore"
+        }
+    }
+
+    private func advice(_ situation: Signature.Situation, _ urgency: Signature.Urgency) -> String {
+        switch situation {
+        case .until(let end) where urgency == .calm:
+            "\(Signature.left(end).capitalizedFirst). Le PC la renouvelle tout seul quand il est allumé, Sideloadly lancé, avec l'iPhone branché ou sur le même Wi-Fi."
+        case .until(let end):
+            "\(Signature.left(end).capitalizedFirst). Branche l'iPhone au PC allumé, Sideloadly lancé : elle se renouvelle toute seule. Tes enregistrements et tes chapitres sont gardés, même après cette date : ne supprime pas l'app."
+        case .atLeast where urgency == .calm:
+            "AltStore la renouvelle sans PC. La date exacte est dans AltStore, page My Apps."
+        case .atLeast:
+            "Dans AltStore, page My Apps, touche Refresh All, avec le Wi-Fi et LocalDevVPN. Si AltStore l'a déjà renouvelée, la date y est plus lointaine. Ne supprime pas l'app."
+        case .renewed:
+            "La date exacte est dans AltStore, page My Apps. Pour la repousser : Refresh All, avec le Wi-Fi et LocalDevVPN."
+        }
+    }
+
+    private func altStoreButton(_ title: LocalizedStringKey) -> some View {
+        Link(destination: AltStore.page) {
+            Label(title, systemImage: "arrow.up.forward.app")
+                .font(.subheadline)
+        }
+        .buttonStyle(.bordered)
     }
 }
 
