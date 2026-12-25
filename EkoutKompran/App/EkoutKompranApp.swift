@@ -78,7 +78,7 @@ struct HubRootView: View {
             }
         }
         .animation(.easeInOut(duration: 0.25), value: hub.screen)
-        .tint(.blue)
+        .tint(.accentColor)
         .background(
             WindowGestureInstaller { hub.requestLauncher() }
                 .frame(width: 0, height: 0)

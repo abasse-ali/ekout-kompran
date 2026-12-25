@@ -54,7 +54,7 @@ struct SettingsView: View {
                 .modifier(Closable(close: dismiss))
             }
         }
-        .tint(.blue)
+        .tint(.accentColor)
     }
 
     private var ai: String {
