@@ -103,7 +103,7 @@ struct LiveView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 12) {
                     if rec.segments.isEmpty && rec.volatileText.isEmpty {
-                        Text(rec.isStarting ? "Démarrage du micro…" : "Parle, la transcription apparaît ici…")
+                        Text(placeholder)
                             .font(.system(size: 20 * settings.textScale))
                             .foregroundStyle(.tertiary)
                             .padding(.top, 40)
@@ -159,6 +159,14 @@ struct LiveView: View {
                 }
             }
         }
+    }
+
+    private var placeholder: String {
+        if rec.isStarting { return "Démarrage du micro…" }
+        guard rec.liveUnavailable else { return "Parle, la transcription apparaît ici…" }
+        return settings.autoPrecise
+            ? "Le son est enregistré. Le texte arrivera à la fin."
+            : "Le son est enregistré. Le texte viendra avec la transcription précise."
     }
 
     private func errorView(_ message: String) -> some View {

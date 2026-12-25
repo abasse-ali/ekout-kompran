@@ -28,7 +28,10 @@ struct HomeView: View {
         }
         .overlay {
             if isSearching {
-                if hits.isEmpty && searched == query { ContentUnavailableView.search(text: query) }
+                if hits.isEmpty && searched == query {
+                    ContentUnavailableView.search(text: query)
+                        .background(Color(.systemGroupedBackground))
+                }
             } else if store.sessions.isEmpty {
                 ContentUnavailableView(
                     "Aucun enregistrement",
@@ -139,8 +142,8 @@ struct HomeView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         SessionRow(session: hit.session)
                         if let excerpt = hit.excerpt, let time = hit.time {
-                            Text("\(Fmt.clock(time))  ").font(.footnote.monospacedDigit()).foregroundStyle(.blue)
-                                + Text(SessionSearch.highlighted(excerpt, query)).font(.footnote).foregroundStyle(.secondary)
+                            Text("\(Text(Fmt.clock(time)).monospacedDigit().foregroundStyle(.blue))  \(Text(SessionSearch.highlighted(excerpt, query)).foregroundStyle(.secondary))")
+                                .font(.footnote)
                         }
                     }
                 }

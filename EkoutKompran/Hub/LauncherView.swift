@@ -46,7 +46,7 @@ struct LauncherView: View {
                 }
                 .padding()
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16))
+                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
 
                 VStack(alignment: .leading, spacing: 6) {
                     Label("Aller plus vite", systemImage: "bolt.fill")
@@ -57,7 +57,7 @@ struct LauncherView: View {
                 }
                 .padding()
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16))
+                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
 
                 Text(UpdateWatch.name)
                     .font(.caption)
@@ -66,6 +66,10 @@ struct LauncherView: View {
             }
             .padding(.horizontal, 20)
             .padding(.bottom, 30)
+        }
+        // Scrolled, the menu does not go under the clock.
+        .safeAreaInset(edge: .top, spacing: 0) {
+            Color.clear.frame(height: 0).background(Color(.systemGroupedBackground))
         }
         .background(Color(.systemGroupedBackground).ignoresSafeArea())
     }
@@ -133,7 +137,7 @@ private struct SignatureCard: View {
             }
             .padding()
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16))
+            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
             .overlay {
                 if urgency != .calm {
                     RoundedRectangle(cornerRadius: 16).strokeBorder(urgency == .soon ? Color.orange : .red, lineWidth: 1.5)

@@ -22,6 +22,8 @@ final class RecordingController {
     /// Something keeps the sound from being recorded, or soon will: to be seen at a glance.
     private(set) var warning: String?
     private(set) var errorMessage: String?
+    /// No text will come while recording: only the precise pass, afterwards.
+    private(set) var liveUnavailable = false
     private(set) var localeID = "fr-FR"
     private(set) var markers: [SessionMarker] = []
 
@@ -228,6 +230,7 @@ final class RecordingController {
         generation += 1
         let current = generation
         status = Self.preparingStatus
+        liveUnavailable = false
 
         let made = await LiveTranscriber.make(
             localeID: localeID,
@@ -244,6 +247,7 @@ final class RecordingController {
         }
         guard let made else {
             relay.attach(nil)
+            liveUnavailable = true
             status = "Transcription en direct indisponible pour cette langue sur cet iPhone. L'audio est bien enregistré : la transcription précise sera faite à la fin."
             return
         }
@@ -292,6 +296,7 @@ final class RecordingController {
         failures = failures.filter { now.timeIntervalSince($0) < 120 } + [now]
         guard failures.count <= 6 else {
             relay?.attach(nil)
+            liveUnavailable = true
             status = "La transcription en direct a échoué plusieurs fois. L'audio continue d'être enregistré : la transcription précise couvrira tout."
             return
         }
