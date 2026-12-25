@@ -2,10 +2,12 @@ import BackgroundTasks
 import Foundation
 import UIKit
 
-/// Lets the precise transcription keep going when the screen locks or another app opens
-/// (iOS 26 continued processing, with a progress indicator from the system).
+/// Lets a long job (precise transcription, AI writing) go on when the screen locks or another app
+/// opens: iOS 26 continued processing, with its progress shown by the system. Until iOS grants it,
+/// or when it refuses, a silent sound keeps the app running.
 @MainActor
 final class ContinuedWork {
+    private let name: String
     private var active = false
     private var title = ""
     private var subtitle = "En cours…"
@@ -17,7 +19,12 @@ final class ContinuedWork {
     private var observers: [NSObjectProtocol] = []
     private var lastPush = Date.distantPast
 
-    func begin(title: String, onExpire: @escaping () -> Void) {
+    init(name: String) {
+        self.name = name
+    }
+
+    /// `onExpire`: iOS (or the user, from the system's progress) ends the job.
+    func begin(title: String, onExpire: @escaping () -> Void = {}) {
         if active { return }
         active = true
         self.title = title
@@ -27,15 +34,33 @@ final class ContinuedWork {
         observers.append(center.addObserver(
             forName: UIApplication.willResignActiveNotification, object: nil, queue: .main
         ) { [weak self] _ in
-            Task { @MainActor in self?.enterBackground() }
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.leave()
+            }
+        })
+        observers.append(center.addObserver(
+            forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.stayAwake()
+            }
         })
         observers.append(center.addObserver(
             forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
         ) { [weak self] _ in
-            Task { @MainActor in self?.finishBackgroundWork(success: true) }
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.finishBackgroundWork(success: true)
+            }
         })
-        if UIApplication.shared.applicationState != .active {
-            enterBackground()
+        switch UIApplication.shared.applicationState {
+        case .active: break
+        case .background:
+            leave()
+            stayAwake()
+        default: leave()
         }
     }
 
@@ -55,16 +80,24 @@ final class ContinuedWork {
         onExpire = nil
     }
 
-    private func enterBackground() {
+    /// The app is about to leave the screen: the request must be made while it is still there.
+    private func leave() {
         guard active, identifier == nil else { return }
         if fallback == .invalid {
-            fallback = UIApplication.shared.beginBackgroundTask(withName: "precise-transcription") { [weak self] in
-                Task { @MainActor in self?.endFallback() }
+            fallback = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.endFallback()
+                }
             }
         }
-        let id = "ekoutkompran.precise." + UUID().uuidString
+        // iOS only accepts an identifier that starts with the app's own (which changes when the app
+        // is signed again), under a "….*" declared in Info.plist.
+        let id = "\(Bundle.main.bundleIdentifier ?? "com.ekoutkompran.app").\(name).\(UUID().uuidString)"
         let registered = BGTaskScheduler.shared.register(forTaskWithIdentifier: id, using: .main) { [weak self] task in
-            Task { @MainActor in self?.adopt(task) }
+            MainActor.assumeIsolated {
+                if let self { self.adopt(task) } else { task.setTaskCompleted(success: false) }
+            }
         }
         guard registered else { return }
         identifier = id
@@ -77,6 +110,12 @@ final class ContinuedWork {
         }
     }
 
+    /// Out of sight without the system's agreement yet.
+    private func stayAwake() {
+        guard active, task == nil else { return }
+        SilentSound.shared.hold(name)
+    }
+
     private func adopt(_ task: BGTask) {
         guard active, let continued = task as? BGContinuedProcessingTask else {
             task.setTaskCompleted(success: false)
@@ -84,13 +123,17 @@ final class ContinuedWork {
         }
         self.task = continued
         continued.expirationHandler = { [weak self] in
-            Task { @MainActor in
-                self?.onExpire?()
-                self?.finishBackgroundWork(success: false)
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.onExpire?()
+                    self.finishBackgroundWork(success: false)
+                }
             }
         }
         push()
         endFallback()
+        SilentSound.shared.release(name)
     }
 
     private func push() {
@@ -110,6 +153,7 @@ final class ContinuedWork {
             BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: identifier)
             self.identifier = nil
         }
+        SilentSound.shared.release(name)
         endFallback()
     }
 

@@ -79,6 +79,12 @@ struct LiveView: View {
                 }
                 .disabled(!rec.isRecording)
             }
+            if let warning = rec.warning {
+                Label(warning, systemImage: "exclamationmark.triangle.fill")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if let status = rec.status {
                 Text(status)
                     .font(.footnote)

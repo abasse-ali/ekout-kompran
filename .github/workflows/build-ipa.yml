@@ -3,29 +3,40 @@ name: Build IPA
 on:
   push:
     branches: [main]
+    paths-ignore: ["**.md"]
   workflow_dispatch:
     inputs:
       runner:
-        description: "Machine de compilation (macos-26-intel si les Mac ARM sont saturés)"
+        description: "Machine de compilation (les Mac ARM de GitHub font souvent attendre)"
         type: choice
         options:
-          - macos-26
           - macos-26-intel
-        default: macos-26
+          - macos-26
+        default: macos-26-intel
 
 concurrency:
-  group: build-ipa-${{ github.ref }}-${{ inputs.runner || 'macos-26' }}
+  group: build-ipa-${{ github.ref }}-${{ inputs.runner || 'macos-26-intel' }}
   cancel-in-progress: true
+
+permissions:
+  contents: read
 
 jobs:
   build:
-    runs-on: ${{ inputs.runner || 'macos-26' }}
+    runs-on: ${{ inputs.runner || 'macos-26-intel' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
       - name: Select Xcode 26.6
         run: sudo xcode-select -s /Applications/Xcode_26.6.app
+
+      - name: Check the logic
+        run: |
+          swiftc -swift-version 5 -o /tmp/checks Tests/main.swift \
+            EkoutKompran/AI/ModelPicker.swift EkoutKompran/Hub/Signature.swift EkoutKompran/Hub/UpdateWatch.swift \
+            EkoutKompran/Models/Models.swift EkoutKompran/Util/SessionSearch.swift
+          /tmp/checks
 
       - uses: actions/setup-node@v4
         with:
@@ -101,6 +112,8 @@ jobs:
           cp -R "$APP" Payload/
           zip -qry EkoutKompran.ipa Payload
           ls -lh EkoutKompran.ipa
+          # The shortcuts (Siri, Shortcuts app) are described in this folder.
+          test -d "$APP/Metadata.appintents"
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
@@ -116,3 +129,29 @@ jobs:
           name: build-log
           path: build.log
           retention-days: 7
+
+  # Always at the same address: releases/latest/download/MesApplis.ipa. The app compares its own
+  # number with the latest release, and says when a newer version can be installed. Only for changes
+  # of this repository: WebTrad brings its own updates by itself, without a new installation.
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: EkoutKompran-ipa
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          mv EkoutKompran.ipa MesApplis.ipa
+          VERSION=$(unzip -p MesApplis.ipa Payload/EkoutKompran.app/Info.plist \
+            | python3 -c "import plistlib, sys; print(plistlib.loads(sys.stdin.buffer.read())['CFBundleShortVersionString'])")
+          printf '%s\n' "$MESSAGE" | grep -v '^Co-Authored-By:' > notes.md
+          gh release create "v$GITHUB_RUN_NUMBER" MesApplis.ipa -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Mes Applis $VERSION ($GITHUB_RUN_NUMBER)" --notes-file notes.md

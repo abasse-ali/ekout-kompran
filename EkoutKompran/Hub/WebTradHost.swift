@@ -33,6 +33,8 @@ final class WebTradContainer {
     /// otherwise keep taking the iPhone's audio session (and cut an Ekout recording).
     func close() async {
         guard let controller else { return }
+        // Its in-app browser would stay on screen, over the menu.
+        if controller.presentedViewController != nil { controller.dismiss(animated: false) }
         if let webView = controller.webView {
             await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
                 webView.evaluateJavaScript(WebTradContainer.stopScript) { _, _ in

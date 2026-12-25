@@ -6,12 +6,14 @@ import Foundation
 /// so the audio recorded so far is never lost.
 final class WavWriter: @unchecked Sendable {
     static let sampleRate: Double = 16_000
+    static let bytesPerSecond: Double = sampleRate * 2
 
     private let handle: FileHandle
     private let lock = NSLock()
     private var samples: Int64 = 0
     private var lastHeaderSamples: Int64 = 0
     private var closed = false
+    private var refused = false
 
     init(url: URL) throws {
         guard FileManager.default.createFile(atPath: url.path, contents: WavWriter.header(dataBytes: 0)) else {
@@ -23,6 +25,8 @@ final class WavWriter: @unchecked Sendable {
 
     var samplesWritten: Int64 { lock.withLock { samples } }
     var seconds: Double { Double(samplesWritten) / WavWriter.sampleRate }
+    /// The last sound could not be written (storage full); false again as soon as writing works.
+    var isRefused: Bool { lock.withLock { refused } }
 
     /// Appends 16 kHz mono float samples. Returns the sample position of the first one.
     @discardableResult
@@ -55,7 +59,13 @@ final class WavWriter: @unchecked Sendable {
             guard !closed else { return position }
             do {
                 try handle.write(contentsOf: data)
+                refused = false
             } catch {
+                // A part may have been written: cut there, or every later sample would be shifted.
+                refused = true
+                let end = UInt64(44 + samples * 2)
+                try? handle.truncate(atOffset: end)
+                try? handle.seek(toOffset: end)
                 return position
             }
             samples += Int64(count)

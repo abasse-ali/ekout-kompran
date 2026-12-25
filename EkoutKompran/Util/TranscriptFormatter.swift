@@ -37,6 +37,18 @@ enum Fmt {
     }()
 }
 
+enum Storage {
+    /// Bytes left on the iPhone (nil when it does not say).
+    static var free: Int64? {
+        let keys: Set<URLResourceKey> = [.volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey]
+        guard let values = try? URL.documentsDirectory.resourceValues(forKeys: keys) else { return nil }
+        // The first one counts what iOS can clear by itself; it is 0 when not known.
+        if let important = values.volumeAvailableCapacityForImportantUsage, important > 0 { return important }
+        if let plain = values.volumeAvailableCapacity, plain > 0 { return Int64(plain) }
+        return nil
+    }
+}
+
 enum TranscriptFormatter {
     /// Compact text for the AI: one paragraph per speaker turn (≤ 90 s), with a time stamp.
     static func forAI(_ session: RecordingSession) -> String {

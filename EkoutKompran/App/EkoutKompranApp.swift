@@ -15,6 +15,8 @@ struct MesApplisApp: App {
                 .environment(model.ai)
                 .environment(model.titler)
                 .environment(model.importer)
+                .environment(model.router)
+                .environment(model.updates)
         }
     }
 }
@@ -25,15 +27,18 @@ final class AppModel {
     let settings: AppSettings
     let precise: PreciseEngine
     let recorder: RecordingController
+    let router: ModelRouter
     let ai: AIService
     let hub: Hub
     let titler: AutoTitler
     let importer: AudioImporter
+    let updates = UpdateWatch()
 
     init() {
         let store = SessionStore()
         let settings = AppSettings()
-        let titler = AutoTitler(store: store, settings: settings)
+        let router = ModelRouter(settings: settings)
+        let titler = AutoTitler(store: store, settings: settings, router: router)
         let precise = PreciseEngine(store: store, settings: settings, titler: titler)
         let recorder = RecordingController(store: store, settings: settings, precise: precise, titler: titler)
         self.store = store
@@ -41,7 +46,10 @@ final class AppModel {
         self.titler = titler
         self.precise = precise
         self.recorder = recorder
-        self.ai = AIService(store: store, settings: settings)
+        self.router = router
+        let ai = AIService(store: store, settings: settings, router: router)
+        self.ai = ai
+        precise.onReady = { [weak ai] id in ai?.summarizeIfWanted(id) }
         self.hub = Hub(recorder: recorder)
         self.importer = AudioImporter(store: store, settings: settings, precise: precise)
     }
@@ -51,6 +59,10 @@ final class AppModel {
 struct HubRootView: View {
     @Environment(Hub.self) private var hub
     @Environment(AudioImporter.self) private var importer
+    @Environment(UpdateWatch.self) private var updates
+    @Environment(\.scenePhase) private var scenePhase
+
+    private var request: ShortcutRequest { .shared }
 
     var body: some View {
         @Bindable var bindableHub = hub
@@ -97,6 +109,17 @@ struct HubRootView: View {
         } message: {
             Text(hub.notice ?? "")
         }
+        // A shortcut (Siri, Spotlight, the Action button…), whether the app was open or not.
+        .onChange(of: request.action != nil, initial: true) { _, asked in
+            guard asked, let action = request.action else { return }
+            request.action = nil
+            Task { await hub.perform(action) }
+        }
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            guard phase == .active else { return }
+            Signature.planReminders()
+            Task { await updates.look() }
+        }
         .overlay {
             if hub.isClosingWebTrad {
                 ProgressView("Fermeture de WebTrad…")
@@ -107,18 +130,25 @@ struct HubRootView: View {
     }
 }
 
+/// A recording to open, with the words that were looked for.
+struct SessionRoute: Hashable {
+    let id: UUID
+    var search = ""
+}
+
 /// Ekout Kompran's own root.
 struct RootView: View {
     @Environment(RecordingController.self) private var recorder
-    @State private var path: [UUID] = []
+    @Environment(Hub.self) private var hub
+    @State private var path: [SessionRoute] = []
     @State private var showSettings = false
     @State private var showLive = false
 
     var body: some View {
         NavigationStack(path: $path) {
             HomeView(showSettings: $showSettings, startRecording: { showLive = true })
-                .navigationDestination(for: UUID.self) { id in
-                    SessionDetailView(sessionID: id)
+                .navigationDestination(for: SessionRoute.self) { route in
+                    SessionDetailView(sessionID: route.id, search: route.search)
                 }
         }
         .sheet(isPresented: $showSettings) {
@@ -127,11 +157,17 @@ struct RootView: View {
         .fullScreenCover(isPresented: $showLive) {
             LiveView { finished in
                 showLive = false
-                if let finished { path = [finished] }
+                if let finished { path = [SessionRoute(id: finished)] }
             }
         }
         .onAppear {
             if recorder.isRecording { showLive = true }
+        }
+        .onChange(of: hub.wantsRecording, initial: true) { _, wanted in
+            guard wanted else { return }
+            hub.wantsRecording = false
+            showSettings = false
+            showLive = true
         }
     }
 }

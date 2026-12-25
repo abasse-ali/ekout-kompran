@@ -25,16 +25,32 @@ final class AudioRecorder: @unchecked Sendable {
     private var running = false
     private var paused = false
     private var currentLevel: Float = 0
+    /// When the microphone last gave something, and when that was not total silence (system uptime).
+    private var lastBuffer = 0.0
+    private var lastSound = 0.0
 
     var level: Float { lock.withLock { currentLevel } }
     var isPaused: Bool { paused }
+    /// Seconds since the microphone gave anything at all.
+    var secondsWithoutBuffer: Double { lock.withLock { ProcessInfo.processInfo.systemUptime - lastBuffer } }
+    /// Seconds of total silence, all zeros: a microphone held or muted, never a quiet room.
+    var secondsOfDeadSilence: Double { lock.withLock { ProcessInfo.processInfo.systemUptime - lastSound } }
 
     func start() throws {
         try configureSession()
         try startEngine()
         running = true
         paused = false
+        heard()
         observe()
+    }
+
+    /// The clocks of the watch start now.
+    private func heard() {
+        lock.withLock {
+            lastBuffer = ProcessInfo.processInfo.systemUptime
+            lastSound = lastBuffer
+        }
     }
 
     func pause() {
@@ -44,10 +60,25 @@ final class AudioRecorder: @unchecked Sendable {
 
     func resume() throws {
         paused = false
+        heard()
         try AVAudioSession.sharedInstance().setActive(true)
         if !engine.isRunning {
             try engine.start()
         }
+    }
+
+    /// The microphone gives nothing any more and iOS did not say when it comes back (after some calls
+    /// it never does): taken back. Refused, and harmless, while a call is still going on.
+    func revive() {
+        guard running, !paused else { return }
+        do {
+            try configureSession()
+        } catch {
+            return
+        }
+        // The engine is made again: one that stopped giving sound may still say it is running.
+        restartEngine(rebuild: true)
+        if engine.isRunning { onInterruption?(false) }
     }
 
     func stop() {
@@ -95,7 +126,12 @@ final class AudioRecorder: @unchecked Sendable {
             let rms = (sum / Float(Swift.max(count, 1))).squareRoot()
             let db = 20 * log10(Swift.max(rms, 0.000_000_1))
             let normalized = Swift.max(0, Swift.min(1, (db + 55) / 50))
-            lock.withLock { currentLevel = normalized }
+            let now = ProcessInfo.processInfo.systemUptime
+            lock.withLock {
+                currentLevel = normalized
+                lastBuffer = now
+                if sum > 0 { lastSound = now }
+            }
         }
         onBuffer?(output)
     }

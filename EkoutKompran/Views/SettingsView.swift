@@ -4,6 +4,7 @@ struct SettingsView: View {
     @Environment(AppSettings.self) private var settings
     @Environment(PreciseEngine.self) private var precise
     @Environment(SessionStore.self) private var store
+    @Environment(ModelRouter.self) private var router
     @Environment(\.dismiss) private var dismiss
 
     @State private var loadingModels = false
@@ -15,9 +16,11 @@ struct SettingsView: View {
     @State private var storage: Int64 = 0
 
     private var modelChoices: [String] {
-        var list = settings.cachedModels
-        if list.isEmpty { list = [AppSettings.defaultModel, "nvidia/nemotron-3.5-lightning-30b-a3b", "moonshotai/kimi-k3.1-pro"] }
-        if !list.contains(settings.aiModel) { list.insert(settings.aiModel, at: 0) }
+        // The ones that write well first, then the rest of the catalog.
+        let best = settings.cachedModels.isEmpty ? ModelPicker.known : ModelPicker.candidates(in: settings.cachedModels)
+        var list = best + settings.cachedModels.filter { !best.contains($0) }
+        let chosen = settings.aiModel
+        if !chosen.isEmpty, !list.contains(chosen) { list.insert(chosen, at: 0) }
         return list
     }
 
@@ -42,11 +45,17 @@ struct SettingsView: View {
 
                 Section {
                     Picker("Modèle", selection: $settings.aiModel) {
+                        Text("Automatique").tag(ModelPicker.automatic)
                         ForEach(modelChoices, id: \.self) { id in
                             Text(id).tag(id)
                         }
                     }
                     .pickerStyle(.navigationLink)
+                    if settings.aiModel.isEmpty {
+                        LabeledContent("En ce moment", value: ModelPicker.shortName(router.next))
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
                     TextField("Identifiant d'un autre modèle", text: $settings.aiModel)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
@@ -78,14 +87,16 @@ struct SettingsView: View {
                 } header: {
                     Text("Modèle d'IA")
                 } footer: {
-                    Text("Par défaut : Mistral Large (excellent en français). Si un modèle ne répond plus, choisis-en un autre dans la liste.")
+                    Text("« Automatique » (conseillé) prend le meilleur modèle gratuit du moment, et passe tout seul au suivant quand NVIDIA en retire un ou qu'il ne répond pas.")
                 }
 
                 // MARK: Titles
                 Section {
                     Toggle("Titres automatiques selon le contenu", isOn: $settings.autoTitle)
+                    Toggle("Résumé automatique", isOn: $settings.autoSummary)
+                        .disabled(!settings.hasAPIKey)
                 } footer: {
-                    Text("Chaque enregistrement ou fichier importé reçoit un titre qui dit de quoi il parle : rédigé par le modèle d'IA si une clé NVIDIA est configurée, sinon tiré des mots-clés. Un titre que tu modifies toi-même n'est jamais remplacé.")
+                    Text("Titre : dit de quoi parle l'enregistrement, rédigé par l'IA si une clé NVIDIA est configurée, sinon tiré des mots-clés. Un titre que tu modifies n'est jamais remplacé.\nRésumé : écrit dès que la transcription précise est terminée. Le texte de chaque enregistrement est alors envoyé à NVIDIA sans que tu le demandes.")
                 }
 
                 // MARK: Live
@@ -155,7 +166,10 @@ struct SettingsView: View {
                 Section("Stockage") {
                     LabeledContent("Enregistrements", value: "\(store.sessions.count)")
                     LabeledContent("Espace utilisé", value: Fmt.bytes(storage))
-                    Text("L'audio est aussi accessible dans l'app Fichiers > Sur mon iPhone > Ekout Kompran.")
+                    if let free = Storage.free {
+                        LabeledContent("Libre sur l'iPhone", value: Fmt.bytes(free))
+                    }
+                    Text("L'audio est aussi accessible dans l'app Fichiers > Sur mon iPhone > Mes Applis.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -169,7 +183,7 @@ struct SettingsView: View {
             }
             .task {
                 storage = store.storageUsed()
-                if settings.cachedModels.isEmpty { await refreshModels() }
+                if settings.cachedModels.isEmpty || Date().timeIntervalSince(settings.modelsReadAt) > 86_400 { await refreshModels() }
             }
         }
     }
@@ -177,10 +191,7 @@ struct SettingsView: View {
     private func refreshModels() async {
         loadingModels = true
         modelsError = nil
-        do {
-            let list = try await NvidiaClient.listModels(apiKey: settings.apiKey.trimmingCharacters(in: .whitespacesAndNewlines))
-            if !list.isEmpty { settings.cachedModels = list }
-        } catch {
+        if let error = await router.refreshCatalog() {
             modelsError = "Liste indisponible : \(error.localizedDescription)"
         }
         loadingModels = false
@@ -188,20 +199,21 @@ struct SettingsView: View {
 
     private func testModel() async {
         testing = true
-        testResult = nil
-        let client = NvidiaClient(
-            apiKey: settings.apiKey.trimmingCharacters(in: .whitespacesAndNewlines),
-            model: settings.aiModel.trimmingCharacters(in: .whitespacesAndNewlines))
+        testResult = "Question envoyée à NVIDIA…"
         let start = Date()
         do {
-            var raw = ""
-            for try await event in client.stream(
-                messages: [AIChatMessage(role: "user", content: "Réponds seulement : « Prêt ! »")], maxTokens: 512) {
-                if case .content(let piece) = event { raw += piece }
+            let answer = try await router.run(patience: [3], report: { testResult = $0 }) { client in
+                var raw = ""
+                for try await event in client.stream(
+                    messages: [AIChatMessage(role: "user", content: "Réponds seulement : « Prêt ! »")], maxTokens: 512) {
+                    if case .content(let piece) = event { raw += piece }
+                }
+                let text = AIText.clean(raw)
+                guard !text.isEmpty else { throw AIError.empty }
+                return text
             }
-            let answer = AIText.clean(raw)
             let seconds = Date().timeIntervalSince(start)
-            testResult = "✓ \(answer.isEmpty ? "Réponse vide" : answer) (\(String(format: "%.1f", seconds)) s)"
+            testResult = "✓ \(answer.output) (\(String(format: "%.1f", seconds)) s, \(ModelPicker.shortName(answer.model)))"
         } catch {
             testResult = "✗ \(error.localizedDescription)"
         }

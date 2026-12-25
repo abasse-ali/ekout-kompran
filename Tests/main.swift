@@ -1,0 +1,112 @@
+// The parts of the app that are plain logic, checked in a few seconds on the Mac that builds it:
+//   swiftc -swift-version 5 -o /tmp/checks Tests/main.swift <files listed in build-ipa.yml> && /tmp/checks
+import Foundation
+
+var failures = 0
+func check<T: Equatable>(_ what: String, _ got: T, _ expected: T) {
+    if got == expected { return }
+    failures += 1
+    print("✗ \(what)\n    obtenu  : \(got)\n    attendu : \(expected)")
+}
+
+// MARK: Which model writes
+
+let ultra = "nvidia/nemotron-3-ultra-550b-a55b"
+let superModel = "nvidia/nemotron-3.5-super-vl-120b-a12b"
+let catalog = [
+    "01-ai/yi-large", "google/gemma-3-12b-it", "minimaxai/minimax-m3.1-flash", "meta/llama-3.3-70b-instruct",
+    "nvidia/llama-3.1-nemoguard-8b-content-safety", "nvidia/nemotron-3.5-lightning-30b-a3b", "nvidia/nemotron-parse",
+    ultra, superModel, "nvidia/nv-embed-v1", "qwen/qwen4-coder-480b", "openai/gpt-oss-120b",
+]
+let ranked = ModelPicker.candidates(in: catalog)
+check("le meilleur d'abord", ranked.first, ultra)
+check("puis Super", ranked.dropFirst().first, superModel)
+check("ni sécurité, ni vecteurs, ni code", ranked.filter { $0.contains("guard") || $0.contains("embed") || $0.contains("coder") || $0.contains("parse") }, [])
+check("aucun doublon", Set(ranked).count, ranked.count)
+check("la version la plus récente d'une famille", ModelPicker.candidates(in: [ultra, "nvidia/nemotron-3.5-ultra-600b"]).first, "nvidia/nemotron-3.5-ultra-600b")
+
+check("catalogue illisible : les modèles connus", ModelPicker.order(chosen: "", last: nil, catalog: [], gone: []), ModelPicker.known)
+check("un modèle retiré n'est plus demandé", ModelPicker.order(chosen: "", last: nil, catalog: catalog, gone: [ultra]).first, superModel)
+check("le dernier qui a répondu passe devant", ModelPicker.order(chosen: "", last: superModel, catalog: catalog, gone: []).first, superModel)
+check("un choix fait à la main passe avant tout", ModelPicker.order(chosen: "a/b", last: superModel, catalog: catalog, gone: []).prefix(2), ["a/b", superModel])
+check("sauf s'il a été retiré", ModelPicker.order(chosen: ultra, last: nil, catalog: catalog, gone: [ultra]).contains(ultra), false)
+check("tous retirés : on redemande", ModelPicker.order(chosen: "", last: nil, catalog: [ultra], gone: [ultra]).isEmpty, false)
+check("l'ancien modèle par défaut est reconnu", ModelPicker.retiredDefaults.contains("mistralai/mistral-large-4-1t-a52b"), true)
+check("nom court", ModelPicker.shortName(ultra), "nemotron-3-ultra-550b-a55b")
+
+// MARK: Until when the app opens
+
+var calendar = Calendar(identifier: .gregorian)
+calendar.timeZone = TimeZone(identifier: "Europe/Paris")!
+func date(_ day: Int, _ hour: Int, _ minute: Int = 0) -> Date {
+    calendar.date(from: DateComponents(year: 2026, month: 12, day: day, hour: hour, minute: minute))!
+}
+
+let profile = Data([0x30, 0x82, 0x01, 0xFF, 0x00]) + Data("""
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict><key>Name</key><string>Essai</string>
+<key>ExpirationDate</key><date>2026-12-31T07:58:12Z</date></dict></plist>
+""".utf8) + Data([0xA0, 0x82, 0x00, 0xFF])
+check("date lue dans le profil", Signature.expiry(in: profile), ISO8601DateFormatter().date(from: "2026-12-31T07:58:12Z"))
+check("profil illisible", Signature.expiry(in: Data("rien".utf8)), nil)
+check("profil coupé", Signature.expiry(in: Data("<?xml version".utf8)), nil)
+
+let end = date(31, 9)
+check("7 jours : tranquille", Signature.urgency(end, now: date(24, 9)), .calm)
+check("2 jours : bientôt", Signature.urgency(end, now: date(29, 9)), .soon)
+check("5 heures : maintenant", Signature.urgency(end, now: date(31, 4)), .now)
+check("encore 7 jours", Signature.left(end, now: date(24, 9)), "encore 7 jours")
+check("encore 1 jour", Signature.left(end, now: date(30, 8)), "encore 1 jour")
+check("encore 5 h", Signature.left(end, now: date(31, 3, 30)), "encore 5 h")
+check("encore 1 min", Signature.left(end, now: date(31, 9, 10)), "encore 1 min")
+
+check("rappel en journée : inchangé", Signature.daytime(date(30, 14), calendar: calendar), date(30, 14))
+check("rappel tard le soir : avancé", Signature.daytime(date(30, 23), calendar: calendar), date(30, 20, 30))
+check("rappel la nuit : la veille au soir", Signature.daytime(date(30, 5), calendar: calendar), date(29, 20, 30))
+
+// MARK: A newer version
+
+check("numéro de version", UpdateWatch.number(in: Data(#"{"tag_name":"v57","name":"Mes Applis"}"#.utf8)), 57)
+check("réponse sans version", UpdateWatch.number(in: Data(#"{"message":"Not Found"}"#.utf8)), nil)
+
+// MARK: Search in the recordings
+
+func recording(_ title: String, _ lines: [String]) -> RecordingSession {
+    var session = RecordingSession(title: title, liveLocale: "fr-FR")
+    session.liveSegments = lines.enumerated().map { TranscriptSegment(start: Double($0.offset * 10), end: Double($0.offset * 10 + 9), text: $0.element) }
+    return session
+}
+let meeting = recording("Réunion d'équipe", ["Bonjour à tous.", "On parle du budget de l'été.", "Le Budget est validé."])
+let course = recording("Cours d'histoire", ["La révolution commence.", "Le roi convoque les états généraux."])
+let all = [meeting, course]
+check("sans accent ni majuscule", SessionSearch.find("reunion", in: all).map(\.id), [meeting.id])
+check("dans ce qui est dit", SessionSearch.find("états généraux", in: all).first?.time, 10)
+check("un mot du titre, un mot prononcé", SessionSearch.find("équipe budget", in: all).first?.excerpt, "On parle du budget de l'été.")
+check("le titre seul : pas d'extrait", SessionSearch.find("histoire", in: all).first?.excerpt, nil)
+check("tous les mots sont demandés", SessionSearch.find("budget révolution", in: all).count, 0)
+check("rien de tapé", SessionSearch.find("  ", in: all).count, 0)
+check("passages d'une transcription", SessionSearch.filter(meeting.liveSegments, for: "budget").map(\.start), [10, 20])
+check("les deux mots ensemble d'abord", SessionSearch.filter(meeting.liveSegments, for: "budget validé").map(\.start), [20])
+check("mots éloignés : chacun", SessionSearch.filter(meeting.liveSegments, for: "bonjour validé").map(\.start), [0, 20])
+check("recherche vide : tout", SessionSearch.filter(meeting.liveSegments, for: "").count, 3)
+let long = String(repeating: "Un début qui n'en finit pas. ", count: 12) + "Voici enfin le trésor caché. " + String(repeating: "Et la suite. ", count: 20)
+let cut = SessionSearch.excerpt(long, around: ["tresor"])
+check("extrait court", cut.count <= 142, true)
+check("extrait autour du mot", cut.contains("trésor"), true)
+check("extrait coupé des deux côtés", cut.hasPrefix("…") && cut.hasSuffix("…"), true)
+let bold = SessionSearch.highlighted("Le Budget, le budget.", "budget")
+check("mots en gras", bold.runs.filter { $0.inlinePresentationIntent == .stronglyEmphasized }.count, 2)
+
+// MARK: Older files stay readable
+
+let old = #"{"id":"7B2D8E1C-5C52-4F0B-9C0B-0A1B2C3D4E5F","title":"Ancien","createdAt":"2026-11-02T10:00:00Z","state":"ready","liveSegments":[]}"#
+let decoder = JSONDecoder()
+decoder.dateDecodingStrategy = .iso8601
+check("un ancien enregistrement s'ouvre", (try? decoder.decode(RecordingSession.self, from: Data(old.utf8)))?.title, "Ancien")
+
+if failures > 0 {
+    print("\(failures) vérification(s) en échec")
+    exit(1)
+}
+print("Tout est bon.")

@@ -35,6 +35,8 @@ struct LauncherView: View {
                 }
                 .opacity(recorder.isRecording ? 0.55 : 1)
 
+                SignatureCard()
+
                 VStack(alignment: .leading, spacing: 6) {
                     Label("Revenir à ce menu", systemImage: "hand.raised.fingers.spread")
                         .font(.subheadline.weight(.semibold))
@@ -45,6 +47,22 @@ struct LauncherView: View {
                 .padding()
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16))
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Label("Aller plus vite", systemImage: "bolt.fill")
+                        .font(.subheadline.weight(.semibold))
+                    Text("Dis à Siri « Enregistre avec Mes Applis », ou mets une icône **Enregistrer** ou **WebTrad** sur l'écran d'accueil avec l'app Raccourcis.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                .padding()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16))
+
+                Text(UpdateWatch.name)
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+                    .frame(maxWidth: .infinity)
             }
             .padding(.horizontal, 20)
             .padding(.bottom, 30)
@@ -61,6 +79,74 @@ struct LauncherView: View {
         }
         return nil
     }
+}
+
+/// Until when the app opens, and what to do before that; a newer version, when there is one.
+private struct SignatureCard: View {
+    @Environment(UpdateWatch.self) private var updates
+    @State private var canAsk = false
+    @State private var showHelp = false
+
+    private var urgency: Signature.Urgency { Signature.end.map { Signature.urgency($0) } ?? .calm }
+
+    var body: some View {
+        if Signature.end != nil || updates.available != nil {
+            VStack(alignment: .leading, spacing: 10) {
+                if let end = Signature.end {
+                    Label {
+                        Text(urgency == .calm ? "Installée jusqu'au \(Signature.day(end))" : "À renouveler avant \(Signature.day(end))")
+                            .font(.subheadline.weight(.semibold))
+                    } icon: {
+                        Image(systemName: urgency == .calm ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
+                            .foregroundStyle(urgency == .calm ? .green : urgency == .soon ? .orange : .red)
+                    }
+                    Text(urgency == .calm
+                         ? "\(Signature.left(end).capitalizedFirst). Le PC la renouvelle tout seul s'il est allumé sur le même Wi-Fi, avec Sideloadly lancé."
+                         : "\(Signature.left(end).capitalizedFirst). Allume le PC (Sideloadly lancé, même Wi-Fi) ou branche l'iPhone. Tes enregistrements et tes chapitres sont gardés : ne supprime pas l'app.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    if canAsk {
+                        Button {
+                            Task {
+                                if await Notifier.ask() { Signature.planReminders() }
+                                canAsk = false
+                            }
+                        } label: {
+                            Label("Me prévenir avant la fin", systemImage: "bell")
+                                .font(.subheadline)
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                }
+                if let number = updates.available {
+                    if Signature.end != nil { Divider() }
+                    Label("Nouvelle version prête (\(number))", systemImage: "arrow.down.app.fill")
+                        .font(.subheadline.weight(.semibold))
+                    Text("À installer depuis le PC : télécharge MesApplis.ipa, glisse-la dans Sideloadly, puis Start avec le même identifiant Apple. Tout ce qui est dans l'app est gardé.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    ShareLink(item: UpdateWatch.page) {
+                        Label("M'envoyer le lien", systemImage: "square.and.arrow.up")
+                            .font(.subheadline)
+                    }
+                    .buttonStyle(.bordered)
+                }
+            }
+            .padding()
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16))
+            .overlay {
+                if urgency != .calm {
+                    RoundedRectangle(cornerRadius: 16).strokeBorder(urgency == .soon ? Color.orange : .red, lineWidth: 1.5)
+                }
+            }
+            .task { canAsk = await Notifier.canAsk() }
+        }
+    }
+}
+
+private extension String {
+    var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() }
 }
 
 private struct AppCard: View {

@@ -17,15 +17,29 @@ final class AIService {
 
     private let store: SessionStore
     private let settings: AppSettings
+    private let router: ModelRouter
+    /// Goes on writing with the phone locked or another app open.
+    private let background: ContinuedWork
     @ObservationIgnored private var tasks: [UUID: Task<Void, Never>] = [:]
 
-    init(store: SessionStore, settings: AppSettings) {
+    init(store: SessionStore, settings: AppSettings, router: ModelRouter) {
         self.store = store
         self.settings = settings
+        self.router = router
+        self.background = ContinuedWork(name: "ai")
     }
 
     func generate(_ kind: AIKind, for id: UUID) {
         start(kind: kind, id: id)
+    }
+
+    /// The summary written by itself after the precise transcription (when the setting asks for it).
+    func summarizeIfWanted(_ id: UUID) {
+        guard settings.autoSummary, settings.hasAPIKey, let session = store.session(id),
+              !session.documents.contains(where: { $0.kind == .summary }),
+              TranscriptFormatter.forAI(session).count > 200
+        else { return }
+        start(kind: .summary, id: id)
     }
 
     func ask(_ question: String, for id: UUID) {
@@ -58,21 +72,21 @@ final class AIService {
             errors[id] = "La transcription est vide."
             return
         }
-        let client = NvidiaClient(
-            apiKey: settings.apiKey.trimmingCharacters(in: .whitespacesAndNewlines),
-            model: settings.aiModel.trimmingCharacters(in: .whitespacesAndNewlines))
         jobs[id] = AIJob(kind: kind)
+        background.begin(title: "Rédaction par l'IA")
 
         tasks[id] = Task { [weak self] in
             guard let self else { return }
             do {
-                let content: String
+                let written: Written
                 do {
-                    content = try await self.produce(kind: kind, id: id, transcript: transcript, client: client, forceNotes: false)
+                    written = try await self.produce(kind: kind, id: id, transcript: transcript, forceNotes: false)
                 } catch let error as AIError where error.isContextOverflow {
-                    content = try await self.produce(kind: kind, id: id, transcript: transcript, client: client, forceNotes: true)
+                    written = try await self.produce(kind: kind, id: id, transcript: transcript, forceNotes: true)
                 }
-                self.save(content, kind: kind, id: id, model: client.model)
+                self.save(written.text, kind: kind, id: id, model: written.model)
+                Notifier.tellIfAway(
+                    id: "ai-\(id.uuidString)", title: "\(kind.title) : c'est prêt", body: self.store.session(id)?.title ?? "")
             } catch is CancellationError {
                 // Stopped by the user.
             } catch let error as URLError where error.code == .cancelled {
@@ -84,11 +98,18 @@ final class AIService {
             }
             self.jobs[id] = nil
             self.tasks[id] = nil
+            if self.jobs.isEmpty { self.background.end(success: true) }
         }
     }
 
-    private func produce(kind: AIKind, id: UUID, transcript: String, client: NvidiaClient, forceNotes: Bool) async throws -> String {
-        let source = try await makeSource(for: id, transcript: transcript, client: client, forceNotes: forceNotes)
+    /// A text, and the model that wrote it.
+    private struct Written {
+        var text: String
+        var model: String
+    }
+
+    private func produce(kind: AIKind, id: UUID, transcript: String, forceNotes: Bool) async throws -> Written {
+        let source = try await makeSource(for: id, transcript: transcript, forceNotes: forceNotes)
         let title = store.session(id)?.title ?? ""
         let messages: [AIChatMessage]
         if kind == .answer {
@@ -96,11 +117,11 @@ final class AIService {
         } else {
             messages = AIPrompts.documentMessages(kind: kind, source: source, title: title)
         }
-        return try await stream(client: client, messages: messages, id: id, phase: "Rédaction…", showText: true, maxTokens: 8192)
+        return try await stream(messages: messages, id: id, phase: "Rédaction…", showText: true, maxTokens: 16_384)
     }
 
     /// The transcript itself, or (when too long) detailed notes taken part by part.
-    private func makeSource(for id: UUID, transcript: String, client: NvidiaClient, forceNotes: Bool) async throws -> AISource {
+    private func makeSource(for id: UUID, transcript: String, forceNotes: Bool) async throws -> AISource {
         if !forceNotes && transcript.count <= AIPrompts.directLimit {
             return AISource(text: transcript, isNotes: false)
         }
@@ -114,10 +135,10 @@ final class AIService {
         for (index, part) in parts.enumerated() {
             try Task.checkCancellation()
             let messages = AIPrompts.notesMessages(part: part, index: index + 1, count: parts.count)
-            let text = try await stream(
-                client: client, messages: messages, id: id,
+            let written = try await stream(
+                messages: messages, id: id,
                 phase: "Lecture de la partie \(index + 1)/\(parts.count)…", showText: false, maxTokens: 4096)
-            notes.append("### Partie \(index + 1)\n\n\(text)")
+            notes.append("### Partie \(index + 1)\n\n\(written.text)")
         }
         let joined = notes.joined(separator: "\n\n")
         store.update(id) { session in
@@ -127,21 +148,41 @@ final class AIService {
         return AISource(text: joined, isNotes: true)
     }
 
+    /// Asks the models in turn until one answers (see ModelRouter).
     private func stream(
+        messages: [AIChatMessage], id: UUID, phase: String, showText: Bool, maxTokens: Int
+    ) async throws -> Written {
+        let answer = try await router.run(report: { message in
+            self.jobs[id]?.phase = message
+            self.jobs[id]?.text = ""
+            self.jobs[id]?.thinking = false
+        }) { client in
+            try await self.read(client: client, messages: messages, id: id, phase: phase, showText: showText, maxTokens: maxTokens)
+        }
+        return Written(text: answer.output, model: answer.model)
+    }
+
+    private func read(
         client: NvidiaClient, messages: [AIChatMessage], id: UUID, phase: String, showText: Bool, maxTokens: Int
     ) async throws -> String {
         jobs[id]?.phase = phase
         jobs[id]?.text = ""
         jobs[id]?.thinking = false
+        background.update(subtitle: phase, fraction: 0.02)
         var raw = ""
+        var truncated = false
         var lastRefresh = Date.distantPast
         do {
             for try await event in client.stream(messages: messages, maxTokens: maxTokens) {
                 switch event {
                 case .reasoning:
                     if jobs[id]?.thinking == false { jobs[id]?.thinking = true }
+                case .truncated:
+                    truncated = true
                 case .content(let piece):
                     raw += piece
+                    // The length of the text is not known: the bar gets closer to its end, never there.
+                    background.update(subtitle: phase, fraction: 1 - exp(-Double(raw.utf8.count) / 5_000))
                     if showText, Date().timeIntervalSince(lastRefresh) > 0.08 {
                         jobs[id]?.text = AIText.clean(raw)
                         jobs[id]?.thinking = false
@@ -150,11 +191,14 @@ final class AIService {
                 }
             }
         } catch let error as AIError where error.isMaxTokensProblem && maxTokens > 2048 {
-            return try await stream(
+            return try await read(
                 client: client, messages: messages, id: id, phase: phase, showText: showText, maxTokens: maxTokens / 2)
         }
-        let cleaned = AIText.clean(raw)
+        var cleaned = AIText.clean(raw)
         guard !cleaned.isEmpty else { throw AIError.empty }
+        if truncated && showText {
+            cleaned += "\n\n*Le texte s'arrête ici : longueur maximale du modèle atteinte. Demande la suite dans les questions.*"
+        }
         if showText { jobs[id]?.text = cleaned }
         return cleaned
     }

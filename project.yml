@@ -14,7 +14,7 @@ settings:
     CODE_SIGNING_REQUIRED: "NO"
     CODE_SIGN_IDENTITY: ""
     ENABLE_USER_SCRIPT_SANDBOXING: "NO"
-    MARKETING_VERSION: "1.0"
+    MARKETING_VERSION: "1.1"
     CURRENT_PROJECT_VERSION: "1"
 packages:
   FluidAudio:
@@ -74,8 +74,9 @@ targets:
         UIBackgroundModes:
           - audio
           - processing
+        # iOS wants the app's own identifier in front (Sideloadly adds the team's to it).
         BGTaskSchedulerPermittedIdentifiers:
-          - ekoutkompran.precise.*
+          - com.ekoutkompran.app.*
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
         # "Open in Mes Applis" / share sheet for audio and video files (imported into Ekout Kompran).
