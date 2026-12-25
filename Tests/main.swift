@@ -166,9 +166,12 @@ check("aucun enregistrement", RecordingMonth.group([]).count, 0)
 // MARK: The text as a conversation
 
 var talk = recording("Entretien", [])
-talk.preciseSegments = [("S1", "Bonjour."), ("S1", "On commence."), ("S2", "Oui, bonjour."), ("S1", "Très bien.")].enumerated().map {
-    TranscriptSegment(start: Double($0.offset * 10), end: Double($0.offset * 10 + 9), text: $0.element.1, speaker: $0.element.0)
-}
+talk.preciseSegments = [
+    TranscriptSegment(start: 0, end: 9, text: "Bonjour.", speaker: "S1"),
+    TranscriptSegment(start: 10, end: 19, text: "On commence.", speaker: "S1"),
+    TranscriptSegment(start: 20, end: 29, text: "Oui, bonjour.", speaker: "S2"),
+    TranscriptSegment(start: 30, end: 39, text: "Très bien.", speaker: "S1"),
+]
 talk.speakerNames = ["S1": "Camille"]
 let lines = TranscriptLine.build(talk.preciseSegments!, of: talk)
 check("la voix est nommée quand elle change", lines.map(\.startsTurn), [true, false, true, true])
