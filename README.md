@@ -42,20 +42,31 @@ Avec un identifiant Apple gratuit, iOS bloque une app au bout de 7 jours (« n'e
 
 ### Avec AltStore (sans PC)
 
-1. **AltStore PAL**, la boutique : ouvrir <https://altstore.io/download> dans Safari et suivre les étapes affichées.
-2. **AltStore Classic**, qui installe les apps personnelles : le prendre dans AltStore PAL. Venu de là, il n'expire pas et n'occupe aucune des 3 places.
-3. **LocalDevVPN**, un VPN qui reste à l'intérieur de l'iPhone et dont AltStore Classic a besoin. Apple l'a retiré de l'App Store en décembre 2026 ; il reste une [copie pour AltStore PAL](https://api.altstore.io/source/localdevvpn-repo.surge.sh/repo.json?app=com.jkcoxson.LocalDevVPN), non officielle mais identique aux [fichiers de son co-auteur](https://github.com/se2crid/adp) (comparés le 25 décembre 2026). L'ouvrir et le connecter.
-4. Dans AltStore Classic, *Settings* : se connecter avec son identifiant Apple, puis *Set up Remote AltServer*. L'iPhone demande de confirmer dans *Réglages → Confidentialité et sécurité → Mode développeur*.
-5. Dans AltStore Classic, *Sources → +*, coller cette adresse, puis installer Mes Applis :
+AltStore, ce sont deux apps : **AltStore PAL**, la boutique, et **AltStore Classic**, qui installe les apps personnelles. À faire une seule fois, en Wi-Fi :
+
+1. **AltStore PAL** : ouvrir <https://altstore.io/download> dans Safari et suivre les étapes affichées.
+2. **AltStore Classic** : la prendre dans AltStore PAL, page *Browse*. Venue de là, elle n'expire pas et n'occupe aucune des 3 places.
+3. **LocalDevVPN**, un VPN qui reste à l'intérieur de l'iPhone et dont AltStore Classic a besoin. Apple l'a retiré de l'App Store en décembre 2026 ; il reste une [copie pour AltStore PAL](https://api.altstore.io/source/localdevvpn-repo.surge.sh/repo.json?app=com.jkcoxson.LocalDevVPN), non officielle mais identique aux [fichiers de son co-auteur](https://github.com/se2crid/adp) (comparés le 25 décembre 2026).
+
+La suite se passe dans **AltStore Classic** :
+
+4. *Settings → Set up Remote AltServer → Begin Setup*. Autoriser l'accès au réseau local, puis aller dans *Réglages → Confidentialité et sécurité → Mode développeur* : sous « Autres appareils », toucher la ligne d'AltStore et taper le code de l'iPhone. Connecter ensuite LocalDevVPN.
+5. *Sources → +*, coller cette adresse, ajouter la source, puis toucher *FREE* à côté de Mes Applis :
 
 ```
 https://github.com/abasse-ali/ekout-kompran/releases/latest/download/altstore.json
 ```
 
+6. Se connecter avec son identifiant Apple. Si l'app était déjà installée avec Sideloadly, prendre **le même identifiant** et ne pas la supprimer : elle est remplacée et garde ses données. Sur l'écran *Import Signing Certificate*, toucher *Skip* deux fois.
+
 Ensuite, AltStore renouvelle l'app en arrière-plan quand il le peut. Pour le faire soi-même : *My Apps → Refresh All*, avec le Wi-Fi et LocalDevVPN connecté. Une automatisation quotidienne de l'app Raccourcis peut aussi enchaîner *Start LocalDevVPN* et *Refresh All Apps*.
 
+En cas de blocage :
+- Aucune ligne d'AltStore sous « Autres appareils » : activer AltStore dans *Réglages → Confidentialité et sécurité → Réseau local*, couper tout autre VPN, relancer *Set up Remote AltServer* et rester sur la page Mode développeur. Si rien ne vient, redémarrer l'iPhone.
+- Erreur 503 ou -22410 à la connexion : prendre un autre serveur dans *Settings → Remote AltServer → Choose Server*.
+
 À savoir :
-- AltStore signe avec son propre certificat. S'il propose de remplacer celui qui existe, les autres apps installées avec Sideloadly cesseront de s'ouvrir tant qu'elles n'auront pas été réinstallées ; leurs données restent.
+- AltStore signe avec son propre certificat : les autres apps installées avec Sideloadly cesseront sans doute de s'ouvrir tant qu'elles n'auront pas été réinstallées ; leurs données restent.
 - Un seul VPN à la fois sur l'iPhone : LocalDevVPN coupe les autres tant qu'il est connecté.
 
 ### Avec Sideloadly (depuis un PC)
