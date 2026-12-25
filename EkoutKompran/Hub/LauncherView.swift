@@ -48,7 +48,7 @@ struct LauncherView: View {
             .navigationTitle("Mes Applis")
             .navigationDestination(for: Page.self) { page in
                 switch page {
-                case .renewal: RenewalPage(hasAltStore: hasAltStore, canAsk: $canAsk)
+                case .renewal: RenewalPage()
                 case .help: HelpPage()
                 }
             }
@@ -267,8 +267,11 @@ private struct RenewalActions: View {
 }
 
 private struct RenewalPage: View {
-    let hasAltStore: Bool
-    @Binding var canAsk: Bool
+    @Environment(\.scenePhase) private var scenePhase
+    // Its own, not the menu's: a page opened from the menu kept the menu's first values, and offered
+    // to do without the PC to those who already have AltStore.
+    @State private var hasAltStore = AltStore.isInstalled
+    @State private var canAsk = false
 
     var body: some View {
         List {
@@ -292,6 +295,11 @@ private struct RenewalPage: View {
         }
         .navigationTitle("Installation")
         .navigationBarTitleDisplayMode(.inline)
+        .task(id: scenePhase) {
+            guard scenePhase == .active else { return }
+            hasAltStore = AltStore.isInstalled
+            canAsk = await Notifier.canAsk()
+        }
     }
 }
 
