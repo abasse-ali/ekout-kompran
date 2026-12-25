@@ -14,7 +14,9 @@ jobs:
           - part: clair
             tests: testA_Menu testB_Ekout testC_AI
           - part: clair-suite
-            tests: testK_FirstDay testL_Actions testD_Settings testE_Record testI_FromMenu testM_MenuWhileRecording
+            tests: testK_FirstDay testL_Actions testD_Settings testE_Record testI_FromMenu
+          - part: clair-fin
+            tests: testM_MenuWhileRecording testN_Lighter testO_ShortcutOverWindow
           - part: sombre
             tests: testA_Menu testC_AI testB_Ekout
           - part: sombre-suite

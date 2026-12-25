@@ -54,6 +54,7 @@ final class AppModel {
         precise.onReady = { [weak ai] id in ai?.summarizeIfWanted(id) }
         self.hub = Hub(recorder: recorder)
         Lab.watchWebTrad(hub)
+        Lab.lighten(store)
         self.importer = AudioImporter(store: store, settings: settings, precise: precise)
     }
 }

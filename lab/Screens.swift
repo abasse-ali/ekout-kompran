@@ -348,6 +348,54 @@ final class Screens: XCTestCase {
         shot("e-fini")
     }
 
+    /// The sound is made lighter while it is heard: it goes on from the same place.
+    func testN_Lighter() {
+        app.launchEnvironment["LAB_LIGHTER"] = "24"
+        let launched = Date()
+        openEkout()
+        button("Budget de l").tap()
+        pause(1.5)
+        text("Et pour les affiches").tap()
+        pause(1)
+        XCTAssertTrue(app.buttons["Pause"].firstMatch.exists, "la lecture démarre")
+        while Date().timeIntervalSince(launched) < 34 { pause(0.5) }
+        shot("6-allege")
+        XCTAssertTrue(app.buttons["Pause"].firstMatch.exists, "la lecture continue")
+        let place = app.sliders.firstMatch.normalizedSliderPosition
+        print("LAB question: place \(place)")
+        XCTAssertGreaterThan(place, 0.3, "elle continue du même endroit")
+    }
+
+    /// Asked for by Siri or the Action button with a window open: it starts at once, and is shown.
+    func testO_ShortcutOverWindow() {
+        for name in ["voix", "reglages"] {
+            app.launchEnvironment["LAB_SHORTCUT"] = "24"
+            let launched = Date()
+            openEkout()
+            if name == "voix" {
+                button("Budget de l").tap()
+                pause(1)
+                app.buttons["Actions"].firstMatch.tap()
+                pause(1)
+                button("Nommer les voix").tap()
+                pause(1)
+                XCTAssertTrue(app.navigationBars["Qui parle ?"].exists, "la fenêtre est ouverte")
+            } else {
+                app.buttons["Réglages"].firstMatch.tap()
+                pause(1)
+                XCTAssertTrue(app.navigationBars["Réglages"].exists, "les réglages sont ouverts")
+            }
+            while Date().timeIntervalSince(launched) < 25 { pause(0.5) }
+            allow(for: 6)
+            let stop = app.buttons["Arrêter l'enregistrement"].firstMatch
+            XCTAssertTrue(stop.waitForExistence(timeout: 10), "l'enregistrement est à l'écran : \(name)")
+            pause(2)
+            shot("c-raccourci-\(name)")
+            XCTAssertTrue(stop.isEnabled, "l'enregistrement a démarré : \(name)")
+            app.terminate()
+        }
+    }
+
     func testF_WebTradThenShortcut() {
         app.launchEnvironment["LAB_SHORTCUT"] = "30"
         app.launch()

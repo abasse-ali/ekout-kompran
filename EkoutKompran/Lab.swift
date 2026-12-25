@@ -81,6 +81,21 @@ enum Lab {
         settings.preciseModelsReady = !empty
     }
 
+    /// The sound of the first recording moved to another file, as when it is made lighter after a transcription.
+    @MainActor
+    static func lighten(_ store: SessionStore) {
+        guard let delay = env["LAB_LIGHTER"].flatMap(Double.init) else { return }
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(delay))
+            guard let session = store.session(UUID(uuidString: "00000000-0000-0000-0000-000000000001")!) else { return }
+            let old = store.audioURL(for: session)
+            try? FileManager.default.copyItem(at: old, to: old.deletingLastPathComponent().appending(path: "leger.wav"))
+            store.update(session.id) { $0.audioFile = "leger.wav" }
+            try? FileManager.default.removeItem(at: old)
+            log("audio changé de fichier")
+        }
+    }
+
     /// WebTrad opened at launch: what its page says every second, a text read by the system, then closed and opened again.
     @MainActor
     static func watchWebTrad(_ hub: Hub) {
