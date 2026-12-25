@@ -18,8 +18,10 @@ final class AudioPlayerModel {
     @ObservationIgnored private var url: URL?
     @ObservationIgnored private var ticker: Task<Void, Never>?
 
-    func load(_ url: URL) {
+    /// `goingOn`: the same recording in another file (its sound was made lighter), heard from where it was.
+    func load(_ url: URL, goingOn: Bool = false) {
         if self.url == url, player != nil { return }
+        let (place, wasPlaying) = (currentTime, isPlaying)
         stop()
         self.url = url
         guard FileManager.default.fileExists(atPath: url.path),
@@ -35,6 +37,7 @@ final class AudioPlayerModel {
         duration = newPlayer.duration
         currentTime = 0
         isAvailable = true
+        if goingOn, place > 0 { seek(to: place, play: wasPlaying) }
     }
 
     func toggle() {

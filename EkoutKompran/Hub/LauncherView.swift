@@ -276,7 +276,7 @@ private struct RenewalPage: View {
                 Section {
                     if let exactly = renewal.exactly, let left = renewal.left {
                         LabeledContent(Signature.byAltStore ? "Au moins jusqu'au" : "Jusqu'au", value: exactly)
-                        LabeledContent("Reste", value: left)
+                        LabeledContent("Il reste", value: left.replacingOccurrences(of: "Encore ", with: ""))
                     } else {
                         Text(renewal.title)
                     }

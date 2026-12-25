@@ -81,7 +81,7 @@ struct HubRootView: View {
             }
         }
         .animation(.easeInOut(duration: 0.25), value: hub.screen)
-        .tint(.blue)
+        .tint(.accentColor)
         .background(
             WindowGestureInstaller { hub.requestLauncher() }
                 .frame(width: 0, height: 0)
@@ -174,7 +174,10 @@ struct RootView: View {
             guard wanted else { return }
             hub.wantsRecording = false
             settings = nil
+            path = []
             showLive = true
+            // At once, even if a window has to close before the recording can be seen.
+            Task { await recorder.start() }
         }
         .onChange(of: hub.wantsSession, initial: true) { _, wanted in
             guard let wanted else { return }
