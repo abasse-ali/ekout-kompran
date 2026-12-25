@@ -6,7 +6,7 @@ struct MarkdownView: View {
 
     var body: some View {
         let blocks = MarkdownBlock.parse(text)
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 7) {
             ForEach(blocks.indices, id: \.self) { index in
                 view(for: blocks[index])
             }
@@ -23,23 +23,23 @@ struct MarkdownView: View {
                 .font(Self.headingFont(level))
                 .padding(.top, level <= 2 ? 8 : 4)
         case .bullet(let indent, let content):
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(indent == 0 ? "•" : "◦")
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(indent == 0 ? "•" : "◦").foregroundStyle(.secondary)
                 Text(Self.inline(content))
             }
             .padding(.leading, CGFloat(indent) * 16)
         case .numbered(let indent, let number, let content):
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(number).monospacedDigit()
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(number).monospacedDigit().foregroundStyle(.secondary)
                 Text(Self.inline(content))
             }
             .padding(.leading, CGFloat(indent) * 16)
         case .quote(let content):
             Text(Self.inline(content))
-                .italic()
-                .padding(.leading, 10)
+                .foregroundStyle(.secondary)
+                .padding(.leading, 13)
                 .overlay(alignment: .leading) {
-                    Rectangle().fill(Color.secondary.opacity(0.5)).frame(width: 3)
+                    Capsule().fill(Look.fill).frame(width: 3)
                 }
         case .rule:
             Divider()
@@ -48,9 +48,9 @@ struct MarkdownView: View {
         case .code(let content):
             Text(content)
                 .font(.callout.monospaced())
-                .padding(10)
+                .padding(12)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+                .background(Look.fill, in: .rect(cornerRadius: 14))
         case .table(let header, let rows):
             MarkdownTable(header: header, rows: rows)
                 .padding(.vertical, 4)
@@ -61,8 +61,7 @@ struct MarkdownView: View {
 
     static func headingFont(_ level: Int) -> Font {
         switch level {
-        case ...1: return Font.title2.bold()
-        case 2: return Font.title3.bold()
+        case ...2: return Font.title3.bold()
         default: return Font.headline
         }
     }
@@ -97,8 +96,8 @@ private struct MarkdownTable: View {
             }
         }
         .font(.callout)
-        .padding(12)
-        .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+        .padding(14)
+        .background(Look.fill, in: .rect(cornerRadius: 16))
     }
 
     private func cells(_ texts: [String], bold: Bool) -> some View {

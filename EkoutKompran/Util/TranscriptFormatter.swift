@@ -35,6 +35,26 @@ enum Fmt {
         formatter.timeStyle = .short
         return formatter
     }()
+
+    /// "02:01"
+    static let time = french("HH:mm")
+    /// "ven."
+    static let weekday = french("EEE")
+    /// "déc."
+    static let month = french("MMM")
+    /// "25"
+    static let dayNumber = french("d")
+    /// "25 déc. à 02:01"
+    static let moment = french("d MMM 'à' HH:mm")
+    /// "vendredi 25 décembre 2026 à 02:01"
+    static let fullDate = french("EEEE d MMMM yyyy 'à' HH:mm")
+
+    private static func french(_ pattern: String) -> DateFormatter {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "fr_FR")
+        formatter.dateFormat = pattern
+        return formatter
+    }
 }
 
 enum Storage {

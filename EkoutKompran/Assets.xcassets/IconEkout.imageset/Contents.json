@@ -1,6 +1,7 @@
 {
   "images" : [
-    { "filename" : "ekout.png", "idiom" : "universal" }
+    { "filename" : "ekout.png", "idiom" : "universal" },
+    { "appearances" : [ { "appearance" : "luminosity", "value" : "dark" } ], "filename" : "ekout-dark.png", "idiom" : "universal" }
   ],
   "info" : { "author" : "xcode", "version" : 1 }
 }

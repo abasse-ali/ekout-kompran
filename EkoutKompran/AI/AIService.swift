@@ -8,12 +8,18 @@ struct AIJob: Equatable {
     var thinking = false
 }
 
+/// Why a text did not come, and which one it was: to say it in the right place, and to ask again.
+struct AITrouble: Equatable {
+    let kind: AIKind
+    let message: String
+}
+
 /// Summaries, reports, study sheets and free questions, written by a model of the NVIDIA API catalog.
 @MainActor
 @Observable
 final class AIService {
     private(set) var jobs: [UUID: AIJob] = [:]
-    var errors: [UUID: String] = [:]
+    private(set) var troubles: [UUID: AITrouble] = [:]
 
     private let store: SessionStore
     private let settings: AppSettings
@@ -29,6 +35,7 @@ final class AIService {
         self.background = ContinuedWork(name: "ai")
     }
 
+    /// Also asks again for what failed: the question is still in the chat.
     func generate(_ kind: AIKind, for id: UUID) {
         start(kind: kind, id: id)
     }
@@ -49,6 +56,10 @@ final class AIService {
         start(kind: .answer, id: id)
     }
 
+    func dismissTrouble(_ id: UUID) {
+        troubles[id] = nil
+    }
+
     func cancel(_ id: UUID) {
         tasks[id]?.cancel()
     }
@@ -61,15 +72,15 @@ final class AIService {
 
     private func start(kind: AIKind, id: UUID) {
         guard jobs[id] == nil else { return }
-        errors[id] = nil
+        dismissTrouble(id)
         guard settings.hasAPIKey else {
-            errors[id] = "Ajoute ta clé API NVIDIA dans Réglages (icône ⚙︎)."
+            troubles[id] = AITrouble(kind: kind, message: "Ajoute d'abord ta clé API NVIDIA (gratuite).")
             return
         }
         guard let session = store.session(id) else { return }
         let transcript = TranscriptFormatter.forAI(session)
         guard !transcript.isEmpty else {
-            errors[id] = "La transcription est vide."
+            troubles[id] = AITrouble(kind: kind, message: "Il n'y a pas encore de texte à lire dans cet enregistrement.")
             return
         }
         jobs[id] = AIJob(kind: kind)
@@ -92,9 +103,9 @@ final class AIService {
             } catch let error as URLError where error.code == .cancelled {
                 // Stopped by the user.
             } catch let error as URLError {
-                self.errors[id] = "Problème de connexion : \(error.localizedDescription)"
+                self.troubles[id] = AITrouble(kind: kind, message: "Problème de connexion : \(error.localizedDescription)")
             } catch {
-                self.errors[id] = error.localizedDescription
+                self.troubles[id] = AITrouble(kind: kind, message: error.localizedDescription)
             }
             self.jobs[id] = nil
             self.tasks[id] = nil

@@ -11,6 +11,8 @@ import UniformTypeIdentifiers
 final class AudioImporter {
     struct Job: Identifiable, Equatable {
         let id: UUID
+        /// The recording being filled: its line in the list shows how far the import is.
+        let sessionID: UUID
         var name: String
         var progress: Double
     }
@@ -52,9 +54,9 @@ final class AudioImporter {
         let id = UUID()
         let fileName = url.lastPathComponent
         let name = url.deletingPathExtension().lastPathComponent
-        jobs.append(Job(id: id, name: name, progress: 0))
 
         let session = store.createSession(locale: settings.liveLocaleID, title: name)
+        jobs.append(Job(id: id, sessionID: session.id, name: name, progress: 0))
         store.update(session.id) { imported in
             imported.isImported = true
             imported.sourceName = fileName
@@ -80,6 +82,11 @@ final class AudioImporter {
             }
             self?.finish(id: id, sessionID: session.id, fileName: fileName, result: result)
         }
+    }
+
+    /// How far the import of a recording is; nil when there is none.
+    func progress(of sessionID: UUID) -> Double? {
+        jobs.first { $0.sessionID == sessionID }?.progress
     }
 
     private func setProgress(_ id: UUID, _ value: Double) {

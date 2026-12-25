@@ -216,7 +216,8 @@ final class PreciseEngine {
         } catch is CancellationError {
             store.update(id) { session in
                 session.state = session.preciseSegments == nil ? .recorded : .ready
-                session.lastError = "Transcription précise interrompue. Relance-la quand tu veux."
+                // Made again then stopped: the text of the first time is still there, nothing to say.
+                session.lastError = session.preciseSegments == nil ? "Transcription précise arrêtée avant la fin." : nil
             }
         } catch {
             store.update(id) { session in
