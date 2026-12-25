@@ -119,6 +119,7 @@ struct HubRootView: View {
             guard phase == .active else { return }
             Signature.planReminders()
             Task { await updates.look() }
+            Task { await AIGuide.refresh() }
         }
         .overlay {
             if hub.isClosingWebTrad {

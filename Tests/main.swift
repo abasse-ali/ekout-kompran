@@ -9,6 +9,27 @@ func check<T: Equatable>(_ what: String, _ got: T, _ expected: T) {
     print("✗ \(what)\n    obtenu  : \(got)\n    attendu : \(expected)")
 }
 
+// MARK: What the AI is told
+
+let guideFile = FileManager.default.contents(atPath: "EkoutKompran/AI/guide.json") ?? Data()
+check("le guide de l'IA est lisible", AIGuide.read(guideFile) != nil, true)
+AIGuide.current = AIGuide.read(guideFile)!
+func changed(_ change: (inout [String: Any]) -> Void) -> AIGuide? {
+    var content = try! JSONSerialization.jsonObject(with: guideFile) as! [String: Any]
+    change(&content)
+    return AIGuide.read(try! JSONSerialization.data(withJSONObject: content))
+}
+check("un guide avec un champ de plus reste lisible", changed { $0["nouveau"] = 1 } != nil, true)
+check("un guide coupé est refusé", AIGuide.read(guideFile.prefix(guideFile.count / 2)) == nil, true)
+check("un guide sans consigne est refusé", changed { $0["base"] = "" } == nil, true)
+check("un guide au motif faux est refusé", changed {
+    var models = $0["models"] as! [String: Any]
+    models["families"] = ["nemotron-["]
+    $0["models"] = models
+} == nil, true)
+check("la partie est dite au modèle", AIPrompts.notesMessages(part: "texte", index: 2, count: 5)[1].content.contains("la partie 2/5 d'une"), true)
+check("chaque document a sa consigne", Set(AIKind.documentKinds.map(AIPrompts.task)).count, AIKind.documentKinds.count)
+
 // MARK: Which model writes
 
 let ultra = "nvidia/nemotron-3-ultra-550b-a55b"
@@ -31,7 +52,7 @@ check("le dernier qui a répondu passe devant", ModelPicker.order(chosen: "", la
 check("un choix fait à la main passe avant tout", ModelPicker.order(chosen: "a/b", last: superModel, catalog: catalog, gone: []).prefix(2), ["a/b", superModel])
 check("sauf s'il a été retiré", ModelPicker.order(chosen: ultra, last: nil, catalog: catalog, gone: [ultra]).contains(ultra), false)
 check("tous retirés : on redemande", ModelPicker.order(chosen: "", last: nil, catalog: [ultra], gone: [ultra]).isEmpty, false)
-check("l'ancien modèle par défaut est reconnu", ModelPicker.retiredDefaults.contains("mistralai/mistral-large-4-1t-a52b"), true)
+check("l'ancien modèle par défaut est reconnu", AIGuide.current.models.retired.contains("mistralai/mistral-large-4-1t-a52b"), true)
 check("nom court", ModelPicker.shortName(ultra), "nemotron-3-ultra-550b-a55b")
 
 // MARK: What to do after an error of NVIDIA
@@ -85,8 +106,10 @@ check("rappel la nuit : la veille au soir", Signature.daytime(date(30, 5), calen
 
 // MARK: A newer version
 
-check("numéro de version", UpdateWatch.number(in: Data(#"{"tag_name":"v57","name":"Mes Applis"}"#.utf8)), 57)
-check("réponse sans version", UpdateWatch.number(in: Data(#"{"message":"Not Found"}"#.utf8)), nil)
+let page = #"{"tag_name":"v57","name":"Mes Applis","body":"Ekout Kompran 1.2 : idées de demandes (#12)\n\n## Nouveau\n- Rien"}"#
+check("numéro et nouveautés d'une version", UpdateWatch.release(in: Data(page.utf8)), UpdateWatch.Release(number: 57, news: "Ekout Kompran 1.2 : idées de demandes"))
+check("version sans notes", UpdateWatch.release(in: Data(#"{"tag_name":"v58","body":null}"#.utf8)), UpdateWatch.Release(number: 58, news: ""))
+check("réponse sans version", UpdateWatch.release(in: Data(#"{"message":"Not Found"}"#.utf8)), nil)
 
 // MARK: Search in the recordings
 

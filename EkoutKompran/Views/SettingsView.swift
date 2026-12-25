@@ -87,7 +87,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Modèle d'IA")
                 } footer: {
-                    Text("« Automatique » (conseillé) prend le meilleur modèle gratuit du moment, et passe tout seul au suivant quand NVIDIA en retire un ou qu'il ne répond pas.")
+                    Text("« Automatique » (conseillé) prend le meilleur modèle gratuit du moment, et passe tout seul au suivant quand NVIDIA en retire un ou qu'il ne répond pas. L'ordre des modèles et les consignes données à l'IA se mettent à jour sans réinstaller l'app.")
                 }
 
                 // MARK: Titles

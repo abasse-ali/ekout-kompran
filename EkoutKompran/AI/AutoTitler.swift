@@ -73,13 +73,7 @@ final class AutoTitler {
     nonisolated static func askModel(text: String, client: NvidiaClient) async throws -> String? {
         let messages = [
             AIChatMessage(role: "system", content: "Tu donnes des titres courts et précis à des enregistrements (cours, réunions, entretiens)."),
-            AIChatMessage(role: "user", content: """
-            Donne un titre de 3 à 8 mots qui dit précisément de quoi parle cet enregistrement (le sujet, pas « Cours » ou « Réunion » seuls). \
-            En français, sans guillemets ni point final. Réponds uniquement par le titre.
-
-            TRANSCRIPTION :
-            \(text)
-            """),
+            AIChatMessage(role: "user", content: "\(AIGuide.current.title)\n\nTRANSCRIPTION :\n\(text)"),
         ]
         var raw = ""
         for try await event in client.stream(messages: messages, maxTokens: 1024, temperature: 0.2) {

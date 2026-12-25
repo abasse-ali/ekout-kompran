@@ -81,7 +81,7 @@ final class AppSettings {
         ])
         apiKey = Keychain.get(account: "nvidia-api-key") ?? ""
         let model = d.string(forKey: "aiModel") ?? ModelPicker.automatic
-        aiModel = ModelPicker.retiredDefaults.contains(model) ? ModelPicker.automatic : model
+        aiModel = AIGuide.current.models.retired.contains(model) ? ModelPicker.automatic : model
         cachedModels = d.stringArray(forKey: "cachedModels") ?? []
         modelsReadAt = d.object(forKey: "modelsReadAt") as? Date ?? .distantPast
         autoSummary = d.bool(forKey: "autoSummary")

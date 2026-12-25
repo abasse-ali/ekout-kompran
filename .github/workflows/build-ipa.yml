@@ -3,7 +3,8 @@ name: Build IPA
 on:
   push:
     branches: [main]
-    paths-ignore: ["**.md"]
+    # guide.json reaches the phones by itself: no new version for it (see guide.yml).
+    paths-ignore: ["**.md", "EkoutKompran/AI/guide.json"]
   workflow_dispatch:
     inputs:
       runner:
@@ -34,7 +35,8 @@ jobs:
       - name: Check the logic
         run: |
           swiftc -swift-version 5 -o /tmp/checks Tests/main.swift \
-            EkoutKompran/AI/ModelPicker.swift EkoutKompran/AI/AIError.swift EkoutKompran/Hub/Signature.swift EkoutKompran/Hub/UpdateWatch.swift \
+            EkoutKompran/AI/AIGuide.swift EkoutKompran/AI/AIPrompts.swift EkoutKompran/AI/ModelPicker.swift EkoutKompran/AI/AIError.swift \
+            EkoutKompran/Hub/Signature.swift EkoutKompran/Hub/UpdateWatch.swift \
             EkoutKompran/Models/Models.swift EkoutKompran/Util/SessionSearch.swift EkoutKompran/Util/MarkdownBlock.swift
           /tmp/checks
 
@@ -123,6 +125,8 @@ jobs:
           ls -lh EkoutKompran.ipa
           # The shortcuts (Siri, Shortcuts app) are described in this folder.
           test -d "$APP/Metadata.appintents"
+          # Without it the app cannot start.
+          cmp "$APP/guide.json" EkoutKompran/AI/guide.json
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4

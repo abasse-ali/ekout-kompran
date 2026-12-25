@@ -8,7 +8,7 @@ extension Signature {
     static func planReminders() {
         Notifier.cancel(reminders)
         guard let end else { return }
-        let renew = "Allume le PC (Sideloadly ouvert, même Wi-Fi) ou branche l'iPhone. Déjà fait ? Ouvre l'app : la nouvelle date s'affiche. Ne la supprime pas."
+        let renew = "Branche l'iPhone au PC allumé, Sideloadly lancé. Déjà fait ? Ouvre l'app : la nouvelle date s'affiche. Ne la supprime pas."
         for (id, before, title) in [
             (reminders[0], 2 * 86_400.0, "Mes Applis s'arrête dans 2 jours"),
             (reminders[1], 86_400.0, "Mes Applis s'arrête demain"),

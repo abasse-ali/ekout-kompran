@@ -22,7 +22,7 @@ App de **transcription en temps réel, en continu**, avec **résumé et rédacti
 | **Filet de sécurité** | L'audio est toujours enregistré en parallèle (fichier WAV réparable même si l'app est tuée). Si le direct rate un mot, la passe précise le rattrape. | Non |
 | **Transcription précise** | À la fin, Parakeet (NVIDIA, via FluidAudio) retranscrit tout l'audio sur la puce neuronale : français, anglais et mélange des deux. Plusieurs dizaines de fois plus rapide que le temps réel. | Non (sauf téléchargement initial du modèle) |
 | **Qui parle** | Séparation des voix (pyannote, sur l'iPhone) → « Intervenant 1, 2… », renommables. | Non |
-| **IA** | Résumé + points clés, compte rendu structuré, fiche de révision, questions libres (e-mail, article…). Le meilleur modèle gratuit de NVIDIA du moment, avec passage automatique au suivant quand l'un disparaît ou est surchargé. | Oui (texte seulement, jamais l'audio) |
+| **IA** | Résumé + points clés, compte rendu structuré, fiche de révision, demandes toutes prêtes (tâches à faire, e-mail, quiz…) et questions libres. Le meilleur modèle gratuit de NVIDIA du moment, avec passage automatique au suivant quand l'un disparaît ou est surchargé. | Oui (texte seulement, jamais l'audio) |
 
 Autres : repères ★ pendant l'enregistrement, recherche dans tous les enregistrements, lecture audio en touchant l'horodatage (vitesse 1× à 2×), export texte, accès aux fichiers audio depuis l'app Fichiers, compression automatique de l'audio après traitement, résumé automatique (au choix), alerte si le micro ne donne plus de son ou si le stockage est presque plein.
 
@@ -42,16 +42,17 @@ Autres : repères ★ pendant l'enregistrement, recherche dans tous les enregist
 
 Avec un identifiant Apple gratuit, iOS bloque l'app au bout de 7 jours (« n'est plus disponible »). Sideloadly la renouvelle tout seul si ces trois choses sont en place :
 
-1. **Une seule fois**, iPhone branché : iTunes → iPhone → *Résumé* → *Options* → « Synchroniser avec cet iPhone en Wi-Fi » → *Appliquer*.
+1. L'app a été installée avec **Automatic app refresh** coché (étape 4 ci-dessus).
 2. **Sideloadly Daemon démarre avec Windows** : Gestionnaire des tâches → *Applications de démarrage* → *Sideloadly Daemon* → *Activer*.
-3. De temps en temps, le PC est allumé et l'iPhone est sur le même Wi-Fi, écran allumé.
+3. Au moins une fois par semaine, l'iPhone est **branché au PC allumé**. Pour se passer du câble : iTunes → iPhone → *Résumé* → *Options* → « Synchroniser avec cet iPhone en Wi-Fi » → *Appliquer* ; il suffit alors du même Wi-Fi, écran allumé.
 
 Le menu de l'app affiche la date de fin et prévient deux jours, un jour et trois heures avant. **Si l'app est bloquée, ne la supprime pas** : ses enregistrements et ses chapitres sont dedans. Réinstalle-la par-dessus avec le même identifiant Apple, tout revient.
 
 ### Mises à jour
 
 - **WebTrad** se met à jour tout seul, sans PC.
-- **Le reste de l'app** (menu, Ekout Kompran) est du code natif : iOS ne l'accepte que signé. Le menu annonce « Nouvelle version prête », et il suffit de refaire les étapes 1 et 4 ci-dessus. Le renouvellement automatique reprend ensuite cette nouvelle version.
+- **L'IA d'Ekout Kompran** aussi : ses consignes, l'ordre des modèles et les demandes toutes prêtes sont relus chaque jour sur cette page.
+- **Le reste de l'app** (menu, enregistrement, transcription) est du code natif : iOS ne l'accepte que signé. Le menu annonce « Nouvelle version prête », et il suffit de refaire les étapes 1 et 4 ci-dessus. Le renouvellement automatique reprend ensuite cette nouvelle version.
 
 ## Premier lancement
 
@@ -70,6 +71,7 @@ Le menu de l'app affiche la date de fin et prévient deux jours, un jour et troi
 
 - Projet généré par [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`project.yml`), compilé sans signature par GitHub Actions (`.github/workflows/build-ipa.yml`, Mac Intel par défaut car les Mac ARM gratuits font souvent attendre, Xcode 26.6). Chaque changement sur `main` publie une version `v<numéro>`.
 - Vérifications rapides de la logique : `Tests/main.swift`, lancées avant chaque compilation.
+- Consignes de l'IA, ordre des modèles, demandes toutes prêtes : `EkoutKompran/AI/guide.json`. L'app relit ce fichier sur `main` deux fois par jour au plus : le modifier suffit, sans compilation ni installation. On peut y ajouter un champ, jamais en retirer un (les anciennes versions le lisent aussi).
 - Dépendances : [FluidAudio](https://github.com/FluidInference/FluidAudio) 0.18.5 (Parakeet + diarisation CoreML) ; WebTrad via Capacitor 8 (le CI clone WebTrad à sa dernière release `ios-N`, récupère son `web.zip`, lance `npx cap sync ios`, puis intègre `public/`, `capacitor.config.json` et le paquet `CapApp-SPM`).
 - Menu et hébergement de WebTrad : `EkoutKompran/Hub/`.
 - Code dans `EkoutKompran/` : `Audio/` (micro, WAV, lecteur), `Transcription/` (direct, précise, arrière-plan), `AI/` (client NVIDIA, prompts), `Views/` (SwiftUI).

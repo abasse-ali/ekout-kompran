@@ -104,8 +104,8 @@ private struct SignatureCard: View {
                             .foregroundStyle(urgency == .calm ? .green : urgency == .soon ? .orange : .red)
                     }
                     Text(urgency == .calm
-                         ? "\(Signature.left(end).capitalizedFirst). Le PC la renouvelle tout seul s'il est allumé sur le même Wi-Fi, avec Sideloadly lancé."
-                         : "\(Signature.left(end).capitalizedFirst). Allume le PC (Sideloadly lancé, même Wi-Fi) ou branche l'iPhone. Tes enregistrements et tes chapitres sont gardés : ne supprime pas l'app.")
+                         ? "\(Signature.left(end).capitalizedFirst). Le PC la renouvelle tout seul quand il est allumé, Sideloadly lancé, avec l'iPhone branché ou sur le même Wi-Fi."
+                         : "\(Signature.left(end).capitalizedFirst). Branche l'iPhone au PC allumé, Sideloadly lancé : elle se renouvelle toute seule. Tes enregistrements et tes chapitres sont gardés, même après cette date : ne supprime pas l'app.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                     if canAsk {
@@ -121,10 +121,14 @@ private struct SignatureCard: View {
                         .buttonStyle(.bordered)
                     }
                 }
-                if let number = updates.available {
+                if let release = updates.available {
                     if Signature.end != nil { Divider() }
-                    Label("Nouvelle version prête (\(number))", systemImage: "arrow.down.app.fill")
+                    Label("Nouvelle version prête (\(release.number))", systemImage: "arrow.down.app.fill")
                         .font(.subheadline.weight(.semibold))
+                    if !release.news.isEmpty {
+                        Text(release.news)
+                            .font(.footnote)
+                    }
                     Text("À installer depuis le PC : télécharge MesApplis.ipa, glisse-la dans Sideloadly, puis Start avec le même identifiant Apple. Tout ce qui est dans l'app est gardé.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
