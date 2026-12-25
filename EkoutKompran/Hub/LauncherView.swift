@@ -85,7 +85,6 @@ struct LauncherView: View {
 private struct SignatureCard: View {
     @Environment(UpdateWatch.self) private var updates
     @State private var canAsk = false
-    @State private var showHelp = false
 
     private var urgency: Signature.Urgency { Signature.end.map { Signature.urgency($0) } ?? .calm }
 
