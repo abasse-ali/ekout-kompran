@@ -99,19 +99,23 @@ final class ContinuedWork {
                 if let self { self.adopt(task) } else { task.setTaskCompleted(success: false) }
             }
         }
+        Lab.log("register \(id) : \(registered)")
         guard registered else { return }
         identifier = id
         let request = BGContinuedProcessingTaskRequest(identifier: id, title: title, subtitle: subtitle)
         request.strategy = .fail
         do {
             try BGTaskScheduler.shared.submit(request)
+            Lab.log("submit : accepté")
         } catch {
+            Lab.log("submit : \(error)")
             identifier = nil
         }
     }
 
     /// Out of sight without the system's agreement yet.
     private func stayAwake() {
+        Lab.log("hors de l'écran, tâche accordée : \(task != nil)")
         guard active, task == nil else { return }
         SilentSound.shared.hold(name)
     }
@@ -122,6 +126,7 @@ final class ContinuedWork {
             return
         }
         self.task = continued
+        Lab.log("tâche accordée par iOS")
         continued.expirationHandler = { [weak self] in
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {

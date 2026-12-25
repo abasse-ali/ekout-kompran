@@ -35,8 +35,10 @@ final class AppModel {
     let updates = UpdateWatch()
 
     init() {
+        Lab.prepare()
         let store = SessionStore()
         let settings = AppSettings()
+        Lab.apply(settings)
         let router = ModelRouter(settings: settings)
         let titler = AutoTitler(store: store, settings: settings, router: router)
         let precise = PreciseEngine(store: store, settings: settings, titler: titler)
@@ -51,6 +53,7 @@ final class AppModel {
         self.ai = ai
         precise.onReady = { [weak ai] id in ai?.summarizeIfWanted(id) }
         self.hub = Hub(recorder: recorder)
+        Lab.watchWebTrad(hub)
         self.importer = AudioImporter(store: store, settings: settings, precise: precise)
     }
 }

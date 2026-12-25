@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import UIKit
 
 struct AIJob: Equatable {
     var kind: AIKind
@@ -211,6 +212,7 @@ final class AIService {
             return try await read(
                 client: client, messages: messages, id: id, phase: phase, showText: showText, maxTokens: maxTokens / 2)
         }
+        Lab.log("texte de l'IA terminé, app \(UIApplication.shared.applicationState == .active ? "à l'écran" : "hors de l'écran")")
         var cleaned = AIText.clean(raw)
         guard !cleaned.isEmpty else { throw AIError.empty }
         if truncated && showText {

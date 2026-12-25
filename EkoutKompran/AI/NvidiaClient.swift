@@ -19,7 +19,7 @@ private final class RefusedOption: @unchecked Sendable {
 
 /// NVIDIA API catalog (build.nvidia.com), OpenAI-compatible chat completions, streamed.
 struct NvidiaClient: Sendable {
-    static let baseURL = URL(string: "https://integrate.api.nvidia.com/v1")!
+    static let baseURL = URL(string: ProcessInfo.processInfo.environment["LAB_NVIDIA"] ?? "https://integrate.api.nvidia.com/v1")!
 
     let apiKey: String
     let model: String

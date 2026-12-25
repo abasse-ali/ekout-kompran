@@ -44,7 +44,8 @@ targets:
         product: FluidAudio
       - package: CapApp-SPM
         product: CapApp-SPM
-    scheme: {}
+    scheme:
+      testTargets: [Screens]
     info:
       path: EkoutKompran/Info.plist
       properties:
@@ -97,11 +98,44 @@ targets:
             LSItemContentTypes:
               - public.movie
         ITSAppUsesNonExemptEncryption: false
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.ekoutkompran.app
+        PRODUCT_BUNDLE_IDENTIFIER: com.ekoutkompran.app.LABTEAM123
         PRODUCT_NAME: EkoutKompran
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         GENERATE_INFOPLIST_FILE: "NO"
         INFOPLIST_FILE: EkoutKompran/Info.plist
+  Screens:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: lab/Screens.swift
+    dependencies:
+      - target: EkoutKompran
+      - target: FauxAltStore
+    settings:
+      base:
+        TEST_TARGET_NAME: EkoutKompran
+        PRODUCT_BUNDLE_IDENTIFIER: com.ekoutkompran.screens
+        GENERATE_INFOPLIST_FILE: "YES"
+  FauxAltStore:
+    type: application
+    platform: iOS
+    sources:
+      - path: lab/FauxAltStore.swift
+    info:
+      path: lab/FauxAltStore-Info.plist
+      properties:
+        CFBundleDisplayName: FauxAltStore
+        UILaunchScreen: {}
+        CFBundleURLTypes:
+          - CFBundleURLName: AltStore Classic
+            CFBundleURLSchemes: [altstore-classic]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ekoutkompran.fauxaltstore
+        GENERATE_INFOPLIST_FILE: "NO"
+        INFOPLIST_FILE: lab/FauxAltStore-Info.plist

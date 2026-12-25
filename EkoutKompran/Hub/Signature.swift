@@ -14,7 +14,7 @@ enum Signature {
 
     /// AltStore leaves this key in every app it signs. It then renews the app from outside, without
     /// touching it: the date in the app stays the first one, and the real one is only known by AltStore.
-    static let byAltStore = Bundle.main.object(forInfoDictionaryKey: "ALTBundleIdentifier") != nil
+    static let byAltStore = ProcessInfo.processInfo.environment["LAB_ALTSTORE"] != nil || Bundle.main.object(forInfoDictionaryKey: "ALTBundleIdentifier") != nil
 
     enum Situation: Equatable {
         case until(Date)

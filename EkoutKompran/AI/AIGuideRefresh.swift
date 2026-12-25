@@ -1,7 +1,7 @@
 import Foundation
 
 extension AIGuide {
-    private static let page = URL(string: "https://raw.githubusercontent.com/abasse-ali/ekout-kompran/main/EkoutKompran/AI/guide.json")!
+    private static let page = URL(string: ProcessInfo.processInfo.environment["LAB_NVIDIA"].map { $0 + "/guide.json" } ?? "https://raw.githubusercontent.com/abasse-ali/ekout-kompran/main/EkoutKompran/AI/guide.json")!
 
     /// Reads the guide on the project's page, twice a day at most.
     static func refresh() async {

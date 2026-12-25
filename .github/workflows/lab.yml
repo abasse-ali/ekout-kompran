@@ -1,0 +1,151 @@
+name: Lab
+on:
+  push:
+    branches: ['lab/**']
+permissions:
+  contents: read
+jobs:
+  # Several machines side by side, each with a part of the tests.
+  screens:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: clair
+            tests: testA_Menu testB_Ekout testC_AI
+          - part: clair-suite
+            tests: testK_FirstDay testL_Actions testD_Settings testE_Record testI_FromMenu
+          - part: sombre
+            tests: testA_Menu testC_AI testB_Ekout
+          - part: sombre-suite
+            tests: testL_Actions testE_Record testD_Settings testF_WebTradThenShortcut testG_Background testH_AltStore
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode 26.6
+        run: sudo xcode-select -s /Applications/Xcode_26.6.app
+
+      - name: Start the simulator
+        run: |
+          xcodebuild -version
+          xcrun simctl list runtimes | grep iOS
+          DEVICE=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; ok=lambda x: x['name'].startswith('iPhone') and 'Duo' not in x['name']; ks=sorted(k for k in d if 'iOS' in k and any(ok(x) for x in d[k])); print(ks[-1], file=sys.stderr); print(next(x['udid'] for x in d[ks[-1]] if ok(x)))")
+          echo "DEVICE=$DEVICE" >> "$GITHUB_ENV"
+          xcrun simctl boot "$DEVICE"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Fetch WebTrad
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          TAG=$(gh release view --repo abasse-ali/WebTrad --json tagName -q .tagName)
+          echo "WebTrad $TAG"
+          rm -rf vendor && mkdir -p vendor
+          git clone --quiet --depth 1 --branch "$TAG" https://github.com/abasse-ali/WebTrad.git vendor/WebTrad
+          cd vendor/WebTrad
+          npm ci --no-audit --no-fund
+          mkdir -p /tmp/webtrad
+          if gh release download "$TAG" --repo abasse-ali/WebTrad --pattern web.zip --dir /tmp/webtrad; then
+            rm -rf dist && mkdir dist && unzip -q /tmp/webtrad/web.zip -d dist
+          else
+            WEB_BUILD="${TAG#ios-}" npm run build
+          fi
+          test -f dist/index.html
+          npx cap sync ios
+          ls ios/App/App
+          test -f ios/App/App/public/index.html
+          test -f ios/App/App/capacitor.config.json
+          cat ios/App/App/capacitor.config.json
+
+      - name: Install XcodeGen
+        run: |
+          URL=https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+          if curl -sSL --fail --retry 5 --retry-all-errors --connect-timeout 15 --max-time 90 -o /tmp/xcodegen.zip "$URL"; then
+            echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  /tmp/xcodegen.zip" | shasum -a 256 -c
+            unzip -q /tmp/xcodegen.zip -d /tmp
+            echo "/tmp/xcodegen/bin" >> "$GITHUB_PATH"
+          else
+            brew install xcodegen
+          fi
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build for the simulator
+        run: |
+          set +e
+          xcodebuild build-for-testing -project EkoutKompran.xcodeproj -scheme EkoutKompran -configuration Debug \
+            -destination "id=$DEVICE" -derivedDataPath build -skipPackagePluginValidation -skipMacroValidation \
+            ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO > build.log 2>&1
+          STATUS=$?
+          tail -n 3 build.log
+          [ $STATUS -ne 0 ] && grep -E "error:" build.log | sort -u | head -100
+          exit $STATUS
+
+      - name: WebTrad
+        if: matrix.part == 'webtrad'
+        run: |
+          set +e
+          xcrun simctl bootstatus "$DEVICE" -b | tail -1
+          xcrun simctl install "$DEVICE" build/Build/Products/Debug-iphonesimulator/EkoutKompran.app
+          mkdir -p /tmp/shots
+          look() {
+            name=$1
+            SIMCTL_CHILD_LAB=1 SIMCTL_CHILD_LAB_SCREEN=webtrad SIMCTL_CHILD_LAB_END_HOURS=150 \
+              xcrun simctl launch --console-pty --terminate-running-process "$DEVICE" com.ekoutkompran.app.LABTEAM123 -AppleLanguages "(fr)" -AppleLocale fr_FR > "console-$name.log" 2>&1 &
+            start=$(date +%s)
+            for at in 3 6 10 15 22 30 38 48 60 72; do
+              while [ $(( $(date +%s) - start )) -lt $at ]; do sleep 0.5; done
+              xcrun simctl io "$DEVICE" screenshot "/tmp/shots/w-$name-$at.png" > /dev/null 2>&1
+            done
+            echo "===== $name"; grep -vE "^\\s*$" "console-$name.log" | cut -c1-420 | head -150
+          }
+          look premier
+          xcrun simctl ui "$DEVICE" appearance dark
+          look second
+          cp ~/Library/Logs/DiagnosticReports/*.ips /tmp/shots/ 2>/dev/null || echo "aucun plantage"; ls /tmp/shots
+
+      - name: Screens
+        if: matrix.part != 'webtrad'
+        run: |
+          set +e
+          xcrun simctl bootstatus "$DEVICE" -b | tail -1
+          SUFFIX= ; WITHDRAWN=gone
+          if [[ "${{ matrix.part }}" == sombre* ]]; then
+            xcrun simctl ui "$DEVICE" appearance dark
+            SUFFIX=-sombre ; WITHDRAWN=degraded
+          fi
+          WITHDRAWN=$WITHDRAWN python3 lab/fake_nvidia.py > nvidia.log 2>&1 &
+          mkdir -p /tmp/shots
+          for t in ${{ matrix.tests }}; do
+            echo "===== $t"
+            # A stand-in for AltStore, only for its own test.
+            xcrun simctl uninstall "$DEVICE" com.ekoutkompran.fauxaltstore 2>/dev/null
+            if [ "$t" = testH_AltStore ]; then
+              xcrun simctl install "$DEVICE" build/Build/Products/Debug-iphonesimulator/FauxAltStore.app
+              xcrun simctl openurl "$DEVICE" "altstore-classic://source?url=https://github.com/abasse-ali/ekout-kompran/releases/latest/download/altstore.json"
+              sleep 5; xcrun simctl io "$DEVICE" screenshot /tmp/shots/8-altstore-direct.png > /dev/null 2>&1
+              xcrun simctl terminate "$DEVICE" com.ekoutkompran.fauxaltstore
+            fi
+            TEST_RUNNER_SUFFIX=$SUFFIX xcodebuild test-without-building -project EkoutKompran.xcodeproj -scheme EkoutKompran -destination "id=$DEVICE" \
+              -derivedDataPath build -only-testing:"Screens/Screens/$t" CODE_SIGNING_ALLOWED=NO > "$t.log" 2>&1
+            grep -E "error:|^Test Case|LAB question|crash" "$t.log" | sort -u | cut -c1-300 | head -20
+          done
+          echo "===== serveur"; cat nvidia.log
+          echo "===== app"; cat "$(xcrun simctl get_app_container "$DEVICE" com.ekoutkompran.app.LABTEAM123 data)/Documents/lab.log" || true
+          cp ~/Library/Logs/DiagnosticReports/*.ips /tmp/shots/ 2>/dev/null || echo "aucun plantage"; ls /tmp/shots
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ecrans-${{ matrix.part }}
+          path: |
+            /tmp/shots
+            *.log
+          retention-days: 3

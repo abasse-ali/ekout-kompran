@@ -51,6 +51,7 @@ final class SilentSound {
             player?.volume = 0.01
         }
         player?.play()
+        Lab.log("son silencieux : \(player?.isPlaying == true)")
     }
 
     /// One second of silence (8 kHz, 16-bit mono WAV).

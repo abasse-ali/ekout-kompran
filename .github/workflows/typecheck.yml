@@ -1,0 +1,35 @@
+name: Relecture
+on:
+  push:
+    branches: ['lab/**']
+permissions:
+  contents: read
+jobs:
+  # What the compiler thinks of the code, in a minute: the packages are replaced by their outline.
+  typecheck:
+    runs-on: macos-26-intel
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check
+        run: |
+          set +e
+          sudo xcode-select -s /Applications/Xcode_26.6.app
+          SDK=$(xcrun --sdk iphonesimulator --show-sdk-path)
+          for m in Capacitor FluidAudio; do
+            swiftc -parse-as-library -emit-module -module-name $m -o /tmp/$m.swiftmodule -sdk "$SDK" -target x86_64-apple-ios26.0-simulator lab/stubs/$m.swift || exit 1
+          done
+          # Files that did not change are the lab's business too: all of them together.
+          swiftc -typecheck -swift-version 5 -module-name EkoutKompran -I /tmp -sdk "$SDK" -target x86_64-apple-ios26.0-simulator \
+            $(find EkoutKompran -name '*.swift') > /tmp/out.txt 2>&1
+          STATUS=$?
+          grep -E "error:|warning:" /tmp/out.txt | sort -u | sed "s|$PWD/||" | head -120
+          [ $STATUS -ne 0 ] && grep -A6 "error:" /tmp/out.txt | sed "s|$PWD/||" | head -200
+          echo "vérification terminée : $STATUS"
+          swiftc -swift-version 5 -o /tmp/checks Tests/main.swift \
+            EkoutKompran/AI/AIGuide.swift EkoutKompran/AI/AIPrompts.swift EkoutKompran/AI/ModelPicker.swift EkoutKompran/AI/AIError.swift \
+            lab/stubs/SignatureEnv.swift EkoutKompran/Hub/Signature.swift EkoutKompran/Hub/Renewal.swift EkoutKompran/Hub/UpdateWatch.swift \
+            EkoutKompran/Models/Models.swift EkoutKompran/Util/SessionSearch.swift EkoutKompran/Util/MarkdownBlock.swift \
+            EkoutKompran/Util/RecordingMonth.swift EkoutKompran/Util/TranscriptLine.swift && /tmp/checks
+          CHECKS=$?
+          [ $STATUS -eq 0 ] && [ $CHECKS -eq 0 ]
