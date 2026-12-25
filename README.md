@@ -64,6 +64,7 @@ Ensuite, AltStore renouvelle l'app en arrière-plan quand il le peut. Pour le fa
 En cas de blocage :
 - Aucune ligne d'AltStore sous « Autres appareils » : activer AltStore dans *Réglages → Confidentialité et sécurité → Réseau local*, couper tout autre VPN, relancer *Set up Remote AltServer* et rester sur la page Mode développeur. Si rien ne vient, redémarrer l'iPhone.
 - Erreur -29004, -22410 ou 503 à la connexion : dans *Settings*, sous *REMOTE ALTSERVER*, toucher *Server*, choisir un autre serveur, puis se reconnecter. Réessayer sans en changer ne sert à rien : c'est ce changement qui donne à AltStore une nouvelle identité. Depuis le 20 décembre 2026 environ, Apple en refuse à peu près une sur deux (-29004) : il faut souvent plusieurs essais. Éviter les serveurs *jkcoxson*, dont le profil est refusé (constaté le 25 décembre 2026).
+- AltStore demande l'UDID de l'iPhone (25 caractères, tiret compris) : sur un PC, iTunes le donne, iPhone branché, page *Résumé*, en cliquant sur *Numéro de série* jusqu'à lire *UDID*. Le copier **avant** de se connecter : Apple ferme vite la session. Si l'erreur 1100 (« Your session has expired ») apparaît, se reconnecter avec le même serveur et le coller aussitôt.
 
 À savoir :
 - AltStore signe avec son propre certificat : les autres apps installées avec Sideloadly cesseront sans doute de s'ouvrir tant qu'elles n'auront pas été réinstallées ; leurs données restent.
