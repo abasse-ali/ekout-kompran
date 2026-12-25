@@ -10,11 +10,13 @@ final class AutoTitler {
 
     private let store: SessionStore
     private let settings: AppSettings
+    private let router: ModelRouter
     @ObservationIgnored private var again: Set<UUID> = []
 
-    init(store: SessionStore, settings: AppSettings) {
+    init(store: SessionStore, settings: AppSettings, router: ModelRouter) {
         self.store = store
         self.settings = settings
+        self.router = router
     }
 
     /// Asks for a (new) title from the current transcript.
@@ -38,10 +40,11 @@ final class AutoTitler {
             guard text.split(separator: " ").count >= 8 else { break }
             var title: String?
             if settings.hasAPIKey {
-                let client = NvidiaClient(
-                    apiKey: settings.apiKey.trimmingCharacters(in: .whitespacesAndNewlines),
-                    model: settings.aiModel.trimmingCharacters(in: .whitespacesAndNewlines))
-                title = try? await AutoTitler.askModel(text: text, client: client)
+                // Not waited for long: the keywords do otherwise.
+                let answer = try? await router.run(patience: [3], limit: 3) { client in
+                    try await AutoTitler.askModel(text: text, client: client)
+                }
+                title = answer?.output
             }
             if title == nil {
                 title = AutoTitler.keywordTitle(text)
@@ -70,13 +73,7 @@ final class AutoTitler {
     nonisolated static func askModel(text: String, client: NvidiaClient) async throws -> String? {
         let messages = [
             AIChatMessage(role: "system", content: "Tu donnes des titres courts et précis à des enregistrements (cours, réunions, entretiens)."),
-            AIChatMessage(role: "user", content: """
-            Donne un titre de 3 à 8 mots qui dit précisément de quoi parle cet enregistrement (le sujet, pas « Cours » ou « Réunion » seuls). \
-            En français, sans guillemets ni point final. Réponds uniquement par le titre.
-
-            TRANSCRIPTION :
-            \(text)
-            """),
+            AIChatMessage(role: "user", content: "\(AIGuide.current.title)\n\nTRANSCRIPTION :\n\(text)"),
         ]
         var raw = ""
         for try await event in client.stream(messages: messages, maxTokens: 1024, temperature: 0.2) {

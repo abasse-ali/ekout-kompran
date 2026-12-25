@@ -13,11 +13,16 @@ struct SessionDetailView: View {
     @State private var tab: Tab = .transcript
     @State private var player = AudioPlayerModel()
     @State private var usePrecise = true
-    @State private var search = ""
+    @State private var search: String
     @State private var showSpeakers = false
     @State private var showRename = false
     @State private var newTitle = ""
     @State private var confirmDelete = false
+
+    init(sessionID: UUID, search: String = "") {
+        self.sessionID = sessionID
+        _search = State(initialValue: search)
+    }
 
     var body: some View {
         if let session = store.session(sessionID) {
@@ -171,11 +176,7 @@ struct TranscriptPane: View {
         (usePrecise ? session.preciseSegments : nil) ?? session.liveSegments
     }
 
-    private var filtered: [TranscriptSegment] {
-        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return segments }
-        return segments.filter { $0.text.localizedCaseInsensitiveContains(query) }
-    }
+    private var filtered: [TranscriptSegment] { SessionSearch.filter(segments, for: search) }
 
     var body: some View {
         let currentID = player.isPlaying

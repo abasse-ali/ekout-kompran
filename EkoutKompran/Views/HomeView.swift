@@ -11,48 +11,48 @@ struct HomeView: View {
 
     @State private var pendingDelete: RecordingSession?
     @State private var showImporter = false
+    @State private var query = ""
+    @State private var hits: [SessionSearch.Hit] = []
+    /// The words `hits` were found for: "no result" is not said before the search is done.
+    @State private var searched = ""
+
+    private var isSearching: Bool { !SessionSearch.words(query).isEmpty }
 
     var body: some View {
         List {
-            if !settings.preciseModelsReady || !settings.hasAPIKey {
-                Section {
-                    SetupCard(showSettings: $showSettings)
-                }
-            }
-            if !importer.jobs.isEmpty {
-                Section("Import en cours") {
-                    ForEach(importer.jobs) { job in
-                        VStack(alignment: .leading, spacing: 6) {
-                            Label(job.name, systemImage: "square.and.arrow.down")
-                                .lineLimit(1)
-                            ProgressView(value: job.progress)
-                        }
-                        .padding(.vertical, 2)
-                    }
-                }
-            }
-            Section {
-                ForEach(store.sessions) { session in
-                    NavigationLink(value: session.id) {
-                        SessionRow(session: session)
-                    }
-                    .swipeActions {
-                        Button(role: .destructive) {
-                            pendingDelete = session
-                        } label: {
-                            Label("Supprimer", systemImage: "trash")
-                        }
-                    }
-                }
+            if isSearching {
+                results
+            } else {
+                recordings
             }
         }
         .overlay {
-            if store.sessions.isEmpty {
+            if isSearching {
+                if hits.isEmpty && searched == query {
+                    ContentUnavailableView.search(text: query)
+                        .background(Color(.systemGroupedBackground))
+                }
+            } else if store.sessions.isEmpty {
                 ContentUnavailableView(
                     "Aucun enregistrement",
                     systemImage: "waveform",
                     description: Text("« Enregistrer » lance une transcription en direct. « Importer » transcrit un fichier audio ou vidéo."))
             }
+        }
+        // At the top: the bottom of the screen belongs to the two buttons.
+        .searchable(
+            text: $query,
+            placement: .navigationBarDrawer(displayMode: store.sessions.count > 2 ? .always : .automatic),
+            prompt: "Titre ou mots prononcés")
+        .task(id: query) {
+            // Out of the main thread: hours of transcripts are read again at each change.
+            try? await Task.sleep(for: .milliseconds(200))
+            guard !Task.isCancelled else { return }
+            let (words, sessions) = (query, store.sessions)
+            let found = await Task.detached { SessionSearch.find(words, in: sessions) }.value
+            guard !Task.isCancelled else { return }
+            hits = found
+            searched = words
         }
         .navigationTitle("Ekout Kompran")
         .toolbar {
@@ -132,6 +132,58 @@ struct HomeView: View {
             }
         } message: { _ in
             Text("L'audio, la transcription et les documents IA seront effacés.")
+        }
+    }
+
+    private var results: some View {
+        Section {
+            ForEach(hits) { hit in
+                NavigationLink(value: SessionRoute(id: hit.id, search: hit.excerpt == nil ? "" : query)) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        SessionRow(session: hit.session)
+                        if let excerpt = hit.excerpt, let time = hit.time {
+                            Text("\(Text(Fmt.clock(time)).monospacedDigit().foregroundStyle(.blue))  \(Text(SessionSearch.highlighted(excerpt, query)).foregroundStyle(.secondary))")
+                                .font(.footnote)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private var recordings: some View {
+        Group {
+            if !settings.preciseModelsReady || !settings.hasAPIKey {
+                Section {
+                    SetupCard(showSettings: $showSettings)
+                }
+            }
+            if !importer.jobs.isEmpty {
+                Section("Import en cours") {
+                    ForEach(importer.jobs) { job in
+                        VStack(alignment: .leading, spacing: 6) {
+                            Label(job.name, systemImage: "square.and.arrow.down")
+                                .lineLimit(1)
+                            ProgressView(value: job.progress)
+                        }
+                        .padding(.vertical, 2)
+                    }
+                }
+            }
+            Section {
+                ForEach(store.sessions) { session in
+                    NavigationLink(value: SessionRoute(id: session.id)) {
+                        SessionRow(session: session)
+                    }
+                    .swipeActions {
+                        Button(role: .destructive) {
+                            pendingDelete = session
+                        } label: {
+                            Label("Supprimer", systemImage: "trash")
+                        }
+                    }
+                }
+            }
         }
     }
 }

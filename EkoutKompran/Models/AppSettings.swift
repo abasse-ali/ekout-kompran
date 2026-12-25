@@ -42,15 +42,18 @@ struct LiveLanguage: Identifiable, Hashable, Sendable {
 @MainActor
 @Observable
 final class AppSettings {
-    static let defaultModel = "mistralai/mistral-large-4-1t-a52b"
-
     private let defaults = UserDefaults.standard
 
     var apiKey: String {
         didSet { Keychain.set(apiKey.trimmingCharacters(in: .whitespacesAndNewlines), account: "nvidia-api-key") }
     }
+    /// The model chosen by the user; empty: the app takes the best one offered (see ModelPicker).
     var aiModel: String { didSet { defaults.set(aiModel, forKey: "aiModel") } }
     var cachedModels: [String] { didSet { defaults.set(cachedModels, forKey: "cachedModels") } }
+    /// When the list of models was read.
+    var modelsReadAt: Date { didSet { defaults.set(modelsReadAt, forKey: "modelsReadAt") } }
+    /// Writes a summary by itself once the precise transcription is done.
+    var autoSummary: Bool { didSet { defaults.set(autoSummary, forKey: "autoSummary") } }
     var liveLocaleID: String { didSet { defaults.set(liveLocaleID, forKey: "liveLocaleID") } }
     var keepScreenOn: Bool { didSet { defaults.set(keepScreenOn, forKey: "keepScreenOn") } }
     var textScale: Double { didSet { defaults.set(textScale, forKey: "textScale") } }
@@ -64,7 +67,7 @@ final class AppSettings {
     init() {
         let d = UserDefaults.standard
         d.register(defaults: [
-            "aiModel": AppSettings.defaultModel,
+            "aiModel": ModelPicker.automatic,
             "liveLocaleID": "fr-FR",
             "keepScreenOn": true,
             "textScale": 1.0,
@@ -74,10 +77,14 @@ final class AppSettings {
             "compressAudio": true,
             "preciseModelsReady": false,
             "autoTitle": true,
+            "autoSummary": false,
         ])
         apiKey = Keychain.get(account: "nvidia-api-key") ?? ""
-        aiModel = d.string(forKey: "aiModel") ?? AppSettings.defaultModel
+        let model = d.string(forKey: "aiModel") ?? ModelPicker.automatic
+        aiModel = AIGuide.current.models.retired.contains(model) ? ModelPicker.automatic : model
         cachedModels = d.stringArray(forKey: "cachedModels") ?? []
+        modelsReadAt = d.object(forKey: "modelsReadAt") as? Date ?? .distantPast
+        autoSummary = d.bool(forKey: "autoSummary")
         liveLocaleID = d.string(forKey: "liveLocaleID") ?? "fr-FR"
         keepScreenOn = d.bool(forKey: "keepScreenOn")
         textScale = d.double(forKey: "textScale")
@@ -90,6 +97,35 @@ final class AppSettings {
     }
 
     var hasAPIKey: Bool { !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    // MARK: Models that answer, models that are gone
+
+    /// The model that answered last, asked first for a day (then the best one gets its chance again).
+    var workingModel: String? {
+        guard let model = defaults.string(forKey: "workingModel"),
+              let since = defaults.object(forKey: "workingModelSince") as? Date,
+              Date().timeIntervalSince(since) < 86_400
+        else { return nil }
+        return model
+    }
+
+    /// Models NVIDIA answered "not found" for, left aside for three days.
+    var goneModels: Set<String> {
+        let seen = defaults.dictionary(forKey: "goneModels") as? [String: Date] ?? [:]
+        return Set(seen.filter { Date().timeIntervalSince($0.value) < 3 * 86_400 }.keys)
+    }
+
+    func modelAnswered(_ model: String) {
+        guard workingModel != model else { return }
+        defaults.set(model, forKey: "workingModel")
+        defaults.set(Date(), forKey: "workingModelSince")
+    }
+
+    func modelGone(_ model: String) {
+        var seen = defaults.dictionary(forKey: "goneModels") as? [String: Date] ?? [:]
+        seen[model] = Date()
+        defaults.set(seen, forKey: "goneModels")
+    }
 }
 
 /// The API key lives in the iOS Keychain, never in plain files.

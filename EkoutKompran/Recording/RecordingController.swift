@@ -19,7 +19,11 @@ final class RecordingController {
     private(set) var level: Float = 0
     private(set) var elapsed: Double = 0
     private(set) var status: String?
+    /// Something keeps the sound from being recorded, or soon will: to be seen at a glance.
+    private(set) var warning: String?
     private(set) var errorMessage: String?
+    /// No text will come while recording: only the precise pass, afterwards.
+    private(set) var liveUnavailable = false
     private(set) var localeID = "fr-FR"
     private(set) var markers: [SessionMarker] = []
 
@@ -37,6 +41,10 @@ final class RecordingController {
     @ObservationIgnored private var restartTask: Task<Void, Never>?
     @ObservationIgnored private var failures: [Date] = []
     @ObservationIgnored private var interrupted = false
+    @ObservationIgnored private var lowStorage = false
+    /// Extra time asked to iOS during an interruption: a short one (Siri, a call declined) ends in it.
+    @ObservationIgnored private var extraTime: UIBackgroundTaskIdentifier = .invalid
+    private static let interruptedNotice = "recording-interrupted"
 
     init(store: SessionStore, settings: AppSettings, precise: PreciseEngine, titler: AutoTitler) {
         self.store = store
@@ -54,7 +62,11 @@ final class RecordingController {
         errorMessage = nil
 
         guard await AVAudioApplication.requestRecordPermission() else {
-            errorMessage = "L'accès au micro est refusé. Active-le dans Réglages > Confidentialité et sécurité > Micro > Ekout Kompran."
+            errorMessage = "L'accès au micro est refusé. Active-le dans Réglages > Confidentialité et sécurité > Micro > Mes Applis."
+            return
+        }
+        if let left = Storage.free, left < 60_000_000 {
+            errorMessage = "Le stockage de l'iPhone est plein (\(Fmt.bytes(left)) libres). Libère de la place dans Réglages > Général > Stockage iPhone, puis réessaie."
             return
         }
         if SFSpeechRecognizer.authorizationStatus() == .notDetermined {
@@ -84,9 +96,11 @@ final class RecordingController {
         recorder.onInterruption = { [weak self] began in
             Task { @MainActor in self?.handleInterruption(began) }
         }
+        SilentSound.shared.microphoneInUse = true
         do {
             try recorder.start()
         } catch {
+            SilentSound.shared.microphoneInUse = false
             writer.close()
             store.delete(session.id)
             self.writer = nil
@@ -101,12 +115,16 @@ final class RecordingController {
         markers = []
         elapsed = 0
         status = nil
+        warning = nil
         failures = []
         interrupted = false
         isPaused = false
         isRecording = true
+        checkStorage()
         UIApplication.shared.isIdleTimerDisabled = settings.keepScreenOn
         startTicker()
+        // To say it if iOS cuts the microphone while another app is on screen.
+        Task { await Notifier.ask() }
         await startTranscriber()
     }
 
@@ -120,6 +138,7 @@ final class RecordingController {
         restartTask?.cancel()
         restartTask = nil
         recorder.stop()
+        interruptionOver()
 
         let last = relay?.detach()
         relay?.close()
@@ -148,10 +167,12 @@ final class RecordingController {
         isPaused = false
         isStopping = false
         status = nil
+        warning = nil
         volatileText = ""
         level = 0
         sessionID = nil
         UIApplication.shared.isIdleTimerDisabled = false
+        SilentSound.shared.microphoneInUse = false
 
         // A first title from the live text; refined after the precise transcription.
         titler.refresh(id)
@@ -175,6 +196,8 @@ final class RecordingController {
             recorder.pause()
             isPaused = true
             status = "En pause"
+            warning = nil
+            interruptionOver()
             persist()
         }
     }
@@ -207,6 +230,7 @@ final class RecordingController {
         generation += 1
         let current = generation
         status = Self.preparingStatus
+        liveUnavailable = false
 
         let made = await LiveTranscriber.make(
             localeID: localeID,
@@ -223,6 +247,7 @@ final class RecordingController {
         }
         guard let made else {
             relay.attach(nil)
+            liveUnavailable = true
             status = "Transcription en direct indisponible pour cette langue sur cet iPhone. L'audio est bien enregistré : la transcription précise sera faite à la fin."
             return
         }
@@ -271,6 +296,7 @@ final class RecordingController {
         failures = failures.filter { now.timeIntervalSince($0) < 120 } + [now]
         guard failures.count <= 6 else {
             relay?.attach(nil)
+            liveUnavailable = true
             status = "La transcription en direct a échoué plusieurs fois. L'audio continue d'être enregistré : la transcription précise couvrira tout."
             return
         }
@@ -320,14 +346,72 @@ final class RecordingController {
     // MARK: Interruptions & ticking
 
     private func handleInterruption(_ began: Bool) {
-        guard isRecording else { return }
-        interrupted = began
+        guard isRecording, !isStopping else { return }
         if began {
-            status = "Enregistrement interrompu (appel, Siri, autre app…). Reprise automatique dès que possible."
+            guard !interrupted, !isPaused else { return }
+            interrupted = true
+            warning = "Micro coupé par l'iPhone (appel, Siri, autre app…). L'enregistrement reprendra tout seul dès que possible."
             persist()
-        } else if !isPaused {
-            status = nil
+            // Shown by iOS even if it suspends the app meanwhile; taken back if the sound returns before.
+            Notifier.post(
+                id: Self.interruptedNotice, title: "Enregistrement interrompu",
+                body: "L'iPhone a coupé le micro. Ouvre Mes Applis pour reprendre l'enregistrement.", after: 20)
+            if extraTime == .invalid {
+                extraTime = UIApplication.shared.beginBackgroundTask(withName: "recording-interrupted") { [weak self] in
+                    MainActor.assumeIsolated {
+                        guard let self else { return }
+                        self.endExtraTime()
+                    }
+                }
+            }
+        } else if interrupted {
+            warning = nil
+            interruptionOver()
         }
+    }
+
+    private func interruptionOver() {
+        interrupted = false
+        Notifier.cancel([Self.interruptedNotice])
+        endExtraTime()
+    }
+
+    private func endExtraTime() {
+        guard extraTime != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(extraTime)
+        extraTime = .invalid
+    }
+
+    /// Every 3 seconds: does the microphone really give sound, and is it really written?
+    private func watchOver() {
+        guard isRecording, !isPaused, !isStopping else { return }
+        if recorder.secondsWithoutBuffer > 3 {
+            handleInterruption(true)
+            recorder.revive()
+            return
+        }
+        // The sound is back, even if iOS never said the interruption was over.
+        handleInterruption(false)
+        if writer?.isRefused == true {
+            warning = "Stockage plein : le son n'est plus enregistré ! Libère de la place dans Réglages > Général > Stockage iPhone, l'enregistrement reprendra tout seul."
+        } else if recorder.secondsOfDeadSilence > 8 {
+            warning = "Aucun son ne vient du micro. Vérifie qu'il n'est pas coupé : casque Bluetooth, coque, autre app qui l'utilise."
+        } else if lowStorage {
+            warning = Self.storageWarning
+        } else {
+            warning = nil
+        }
+    }
+
+    /// Warns when less than about two hours can still be recorded.
+    private func checkStorage() {
+        lowStorage = (Storage.free ?? .max) < 230_000_000
+        if lowStorage { warning = Self.storageWarning }
+    }
+
+    private static var storageWarning: String {
+        let left = max(0, (Storage.free ?? 0) - 20_000_000)
+        return "Stockage presque plein : il reste environ \(Fmt.duration(Double(left) / WavWriter.bytesPerSecond)) d'enregistrement."
     }
 
     private func startTicker() {
@@ -341,6 +425,8 @@ final class RecordingController {
                 self.elapsed = self.writer?.seconds ?? self.elapsed
                 ticks += 1
                 if ticks % 50 == 0 { self.persist() }
+                if ticks % 30 == 0 { self.watchOver() }
+                if ticks % 600 == 0 { self.checkStorage() }
             }
         }
     }

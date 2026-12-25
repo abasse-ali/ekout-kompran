@@ -1,0 +1,18 @@
+name: Guide de l'IA
+
+# The app reads this file on `main` by itself: only checked here, nothing to build.
+on:
+  push:
+    paths: ["EkoutKompran/AI/guide.json", "EkoutKompran/AI/AIGuide.swift", ".github/workflows/guide.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          swiftc -o /tmp/guide Tests/Guide/main.swift EkoutKompran/AI/AIGuide.swift
+          /tmp/guide EkoutKompran/AI/guide.json

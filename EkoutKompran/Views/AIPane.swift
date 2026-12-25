@@ -88,7 +88,28 @@ struct AIPane: View {
                     .disabled(job != nil)
                 }
             }
+            ideas
         }
+    }
+
+    /// Requests ready to send, answered in the questions below.
+    private var ideas: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(AIGuide.current.ideas) { idea in
+                    Button {
+                        ai.ask(idea.question, for: session.id)
+                    } label: {
+                        Label(idea.title, systemImage: idea.icon)
+                            .font(.caption.weight(.medium))
+                    }
+                    .buttonStyle(.bordered)
+                    .buttonBorderShape(.capsule)
+                }
+            }
+        }
+        .scrollClipDisabled()
+        .disabled(job != nil || !settings.hasAPIKey)
     }
 
     // MARK: Chat

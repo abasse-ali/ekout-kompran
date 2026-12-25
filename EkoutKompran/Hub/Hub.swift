@@ -17,6 +17,8 @@ final class Hub {
     var confirmLeaveWebTrad = false
     var notice: String?
     var noticeTitle = "Pas maintenant"
+    /// A shortcut asked for a recording: Ekout Kompran starts it as it opens.
+    var wantsRecording = false
     private(set) var isClosingWebTrad = false
 
     private let recorder: RecordingController
@@ -57,6 +59,20 @@ final class Hub {
             // WebTrad is showing its own window (in-app browser…): it must be closed first.
             guard !WebTradContainer.shared.isPresentingSomething, !isClosingWebTrad else { return }
             confirmLeaveWebTrad = true
+        }
+    }
+
+    /// What a shortcut asked for: no menu in between, and no question (WebTrad keeps its chapters).
+    func perform(_ action: ShortcutRequest.Action) async {
+        switch action {
+        case .record:
+            if screen == .webtrad { await leaveWebTrad() }
+            screen = .ekout
+            wantsRecording = true
+        case .open(let target):
+            guard target != screen else { return }
+            if screen == .webtrad { await leaveWebTrad() }
+            open(target)
         }
     }
 

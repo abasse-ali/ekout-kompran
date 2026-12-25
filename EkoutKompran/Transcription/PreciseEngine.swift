@@ -32,6 +32,8 @@ final class PreciseEngine {
     private(set) var queue: [UUID] = []
     private(set) var download: DownloadState?
     private(set) var downloadError: String?
+    /// Called when a transcription is done (its text may then be summarized).
+    @ObservationIgnored var onReady: ((UUID) -> Void)?
 
     private let store: SessionStore
     private let settings: AppSettings
@@ -47,7 +49,7 @@ final class PreciseEngine {
         self.store = store
         self.settings = settings
         self.titler = titler
-        self.background = ContinuedWork()
+        self.background = ContinuedWork(name: "precise")
     }
 
     func isPending(_ id: UUID) -> Bool {
@@ -200,6 +202,8 @@ final class PreciseEngine {
                 session.lastError = nil
             }
             titler.refresh(id)
+            onReady?(id)
+            Notifier.tellIfAway(id: "precise-\(id.uuidString)", title: "Transcription précise terminée", body: session.title)
 
             if compress, url.pathExtension.lowercased() == "wav" {
                 setStage("Compression de l'audio…", progress: 1)
