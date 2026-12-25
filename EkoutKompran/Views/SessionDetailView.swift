@@ -1,5 +1,7 @@
 import SwiftUI
+import UIKit
 
+/// A recording: its text, or what the AI makes of it.
 struct SessionDetailView: View {
     let sessionID: UUID
 
@@ -8,9 +10,9 @@ struct SessionDetailView: View {
     @Environment(AutoTitler.self) private var titler
     @Environment(\.dismiss) private var dismiss
 
-    private enum Tab: Hashable { case transcript, ai }
+    private enum Page: Hashable { case text, ai }
 
-    @State private var tab: Tab = .transcript
+    @State private var page: Page = .text
     @State private var player = AudioPlayerModel()
     @State private var usePrecise = true
     @State private var search: String
@@ -33,38 +35,31 @@ struct SessionDetailView: View {
     }
 
     private func content(_ session: RecordingSession) -> some View {
-        VStack(spacing: 0) {
-            Picker("Affichage", selection: $tab) {
-                Text("Transcription").tag(Tab.transcript)
-                Text("IA").tag(Tab.ai)
-            }
-            .pickerStyle(.segmented)
-            .padding(.horizontal)
-            .padding(.vertical, 8)
-
-            switch tab {
-            case .transcript:
-                TranscriptPane(session: session, player: player, usePrecise: $usePrecise, search: $search)
+        Group {
+            switch page {
+            case .text:
+                TranscriptPane(session: session, player: player, usePrecise: $usePrecise, search: $search, rename: askTitle)
+                    .safeAreaBar(edge: .bottom) {
+                        if player.isAvailable { PlayerBar(player: player) }
+                    }
             case .ai:
-                AIPane(session: session)
+                AIPane(session: session, rename: askTitle)
             }
         }
-        .navigationTitle(titleBinding)
+        .background(Look.ground.ignoresSafeArea())
+        .navigationTitle(session.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if titler.working.contains(sessionID) {
-                ToolbarItem(placement: .topBarTrailing) {
-                    ProgressView()
-                        .accessibilityLabel("Titre en cours")
+            ToolbarItem(placement: .principal) {
+                Picker("Affichage", selection: $page) {
+                    Text("Texte").tag(Page.text)
+                    Text("IA").tag(Page.ai)
                 }
+                .pickerStyle(.segmented)
+                .frame(width: 180)
             }
             ToolbarItem(placement: .topBarTrailing) {
                 menu(session)
-            }
-        }
-        .safeAreaInset(edge: .bottom) {
-            if tab == .transcript && player.isAvailable {
-                PlayerBar(player: player)
             }
         }
         .onAppear { player.load(store.audioURL(for: session)) }
@@ -75,28 +70,25 @@ struct SessionDetailView: View {
         }
         .alert("Renommer", isPresented: $showRename) {
             TextField("Titre", text: $newTitle)
-            Button("Enregistrer") {
-                rename(to: newTitle)
-            }
+            Button("Enregistrer") { rename(to: newTitle) }
             Button("Annuler", role: .cancel) {}
         }
-        .confirmationDialog("Supprimer cet enregistrement ?", isPresented: $confirmDelete, titleVisibility: .visible) {
+        .alert("Supprimer cet enregistrement ?", isPresented: $confirmDelete) {
             Button("Supprimer", role: .destructive) {
                 player.stop()
                 precise.cancel(sessionID)
                 store.delete(sessionID)
                 dismiss()
             }
+            Button("Annuler", role: .cancel) {}
         } message: {
-            Text("L'audio, la transcription et les documents IA seront effacés.")
+            Text("L'audio, la transcription et les documents de l'IA seront effacés.")
         }
     }
 
-    /// Tapping the title in the bar lets the user rename the recording.
-    private var titleBinding: Binding<String> {
-        Binding(
-            get: { store.session(sessionID)?.title ?? "" },
-            set: { rename(to: $0) })
+    private func askTitle() {
+        newTitle = store.session(sessionID)?.title ?? ""
+        showRename = true
     }
 
     private func rename(to value: String) {
@@ -109,55 +101,83 @@ struct SessionDetailView: View {
     }
 
     private func menu(_ session: RecordingSession) -> some View {
-        Menu {
-            Button {
-                newTitle = session.title
-                showRename = true
-            } label: {
-                Label("Renommer", systemImage: "pencil")
-            }
-            Button {
-                store.update(session.id) { $0.titleIsCustom = false }
-                titler.refresh(session.id, force: true)
-            } label: {
-                Label("Titre automatique", systemImage: "sparkles")
-            }
-            .disabled(session.bestSegments.isEmpty || titler.working.contains(session.id))
-            if !session.speakerKeys.isEmpty {
-                Button {
-                    showSpeakers = true
-                } label: {
-                    Label("Nommer les intervenants", systemImage: "person.2")
+        Menu("Actions", systemImage: "ellipsis") {
+            Section {
+                Button("Renommer", systemImage: "pencil", action: askTitle)
+                Button("Titre automatique", systemImage: "textformat") {
+                    store.update(session.id) { $0.titleIsCustom = false }
+                    titler.refresh(session.id, force: true)
                 }
-            }
-            if !precise.isPending(session.id) {
-                Button {
-                    precise.enqueue(session.id)
-                } label: {
-                    Label(session.preciseSegments == nil ? "Lancer la transcription précise" : "Refaire la transcription précise",
-                          systemImage: "waveform.badge.magnifyingglass")
+                .disabled(session.bestSegments.isEmpty || titler.working.contains(session.id))
+                if !session.speakerKeys.isEmpty {
+                    Button("Nommer les voix", systemImage: "person.2") { showSpeakers = true }
                 }
-            }
-            Section("Partager") {
-                ShareLink(item: TranscriptFormatter.export(session, precise: usePrecise),
-                          subject: Text(session.title)) {
-                    Label("Transcription (texte)", systemImage: "doc.plaintext")
-                }
-                if FileManager.default.fileExists(atPath: store.audioURL(for: session).path) {
-                    ShareLink(item: store.audioURL(for: session)) {
-                        Label("Fichier audio", systemImage: "waveform")
+                if !precise.isPending(session.id), !session.isUnfinishedImport {
+                    Button(
+                        session.preciseSegments == nil ? "Lancer la transcription précise" : "Refaire la transcription précise",
+                        systemImage: "waveform.badge.magnifyingglass"
+                    ) {
+                        precise.enqueue(session.id)
                     }
                 }
             }
-            Button(role: .destructive) {
-                confirmDelete = true
-            } label: {
-                Label("Supprimer", systemImage: "trash")
+            Section("Partager") {
+                if !session.bestSegments.isEmpty {
+                    ShareLink(item: TranscriptFormatter.export(session, precise: usePrecise), subject: Text(session.title)) {
+                        Label("Le texte", systemImage: "doc.plaintext")
+                    }
+                }
+                if FileManager.default.fileExists(atPath: store.audioURL(for: session).path) {
+                    ShareLink(item: store.audioURL(for: session)) {
+                        Label("L'audio", systemImage: "waveform")
+                    }
+                }
             }
-        } label: {
-            Image(systemName: "ellipsis.circle")
+            Section {
+                Button("Supprimer", systemImage: "trash", role: .destructive) { confirmDelete = true }
+            }
         }
-        .accessibilityLabel("Actions")
+    }
+}
+
+/// What the recording is about, and when it was made. Touching the title changes it.
+struct RecordingHeader: View {
+    let session: RecordingSession
+    let rename: () -> Void
+    @Environment(AutoTitler.self) private var titler
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button(action: rename) {
+                Text(session.title)
+                    .font(.title2.bold())
+                    .multilineTextAlignment(.leading)
+                    .foregroundStyle(Color.primary)
+            }
+            .buttonStyle(PressStyle())
+            .accessibilityHint("Touche deux fois pour renommer")
+            HStack(spacing: 8) {
+                Text(detail)
+                if titler.working.contains(session.id) {
+                    ProgressView()
+                        .controlSize(.small)
+                        .accessibilityLabel("Titre en cours")
+                }
+            }
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 4)
+    }
+
+    private var detail: String {
+        var parts = [Fmt.dateTime.string(from: session.createdAt)]
+        if session.duration > 0 { parts.append(Fmt.duration(session.duration)) }
+        let voices = session.speakerKeys.count
+        if voices > 1 { parts.append("\(voices) voix") }
+        if let model = session.preciseModel, session.preciseSegments != nil { parts.append(model) }
+        return parts.joined(separator: " · ")
     }
 }
 
@@ -168,157 +188,262 @@ struct TranscriptPane: View {
     let player: AudioPlayerModel
     @Binding var usePrecise: Bool
     @Binding var search: String
+    let rename: () -> Void
 
     @Environment(PreciseEngine.self) private var precise
     @Environment(AppSettings.self) private var settings
+    /// The passage heard now.
+    @State private var current: UUID?
+    /// The page goes along with the sound until a finger moves it.
+    @State private var following = true
 
-    private var segments: [TranscriptSegment] {
-        (usePrecise ? session.preciseSegments : nil) ?? session.liveSegments
-    }
-
-    private var filtered: [TranscriptSegment] { SessionSearch.filter(segments, for: search) }
+    private var isSearching: Bool { !SessionSearch.words(search).isEmpty }
 
     var body: some View {
-        let currentID = player.isPlaying
-            ? segments.last(where: { $0.start <= player.currentTime })?.id
-            : nil
-        List {
-            Section {
-                PreciseStatus(session: session)
-                if session.preciseSegments != nil && !session.liveSegments.isEmpty {
-                    Picker("Version", selection: $usePrecise) {
-                        Text("Précise").tag(true)
-                        Text("Direct").tag(false)
-                    }
-                    .pickerStyle(.segmented)
-                }
-                if !session.markers.isEmpty {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack {
-                            ForEach(session.markers) { marker in
-                                Button {
-                                    player.seek(to: max(0, marker.time - 5))
-                                } label: {
-                                    Label(Fmt.clock(marker.time), systemImage: "star.fill")
-                                        .font(.caption.monospacedDigit())
+        let lines = TranscriptLine.build(
+            (usePrecise ? session.preciseSegments : nil) ?? session.liveSegments, of: session, query: search)
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    RecordingHeader(session: session, rename: rename)
+                    PreciseStatus(session: session)
+                    chips
+                    if isSearching { found(lines.count) }
+                    if lines.isEmpty {
+                        if !isSearching { emptyNote }
+                    } else {
+                        LazyVStack(spacing: 0) {
+                            ForEach(lines) { line in
+                                TranscriptRow(
+                                    line: line,
+                                    query: isSearching ? search : "",
+                                    scale: settings.textScale,
+                                    isCurrent: line.id == current
+                                ) {
+                                    following = true
+                                    player.seek(to: line.segment.start)
                                 }
-                                .buttonStyle(.bordered)
-                                .tint(.yellow)
                             }
                         }
+                        .card(padding: 6)
                     }
                 }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                .column()
             }
-
-            Section {
-                if segments.isEmpty {
-                    Text(precise.isPending(session.id)
-                         ? "La transcription précise est en cours…"
-                         : session.isImported
-                            ? "Fichier importé : lance la transcription précise ci-dessus."
-                            : "Aucun texte. Lance la transcription précise depuis le menu ⋯.")
-                        .foregroundStyle(.secondary)
-                } else if filtered.isEmpty {
-                    Text("Aucun résultat pour « \(search) ».")
-                        .foregroundStyle(.secondary)
-                }
-                ForEach(filtered) { segment in
-                    SegmentRow(
-                        segment: segment,
-                        speaker: session.speakerLabel(segment.speaker),
-                        speakerIndex: session.speakerKeys.firstIndex(of: segment.speaker ?? "") ?? 0,
-                        scale: settings.textScale,
-                        isCurrent: segment.id == currentID
-                    ) {
-                        player.seek(to: segment.start)
-                    }
-                }
+            .onScrollPhaseChange { _, phase in
+                if phase == .interacting { following = false }
+            }
+            .onChange(of: current) { _, id in
+                guard following, player.isPlaying, let id else { return }
+                withAnimation(.smooth) { proxy.scrollTo(id, anchor: .center) }
+            }
+            .onChange(of: player.isPlaying) { _, playing in
+                if playing { following = true }
             }
         }
-        .listStyle(.plain)
-        .searchable(text: $search, prompt: "Rechercher dans la transcription")
+        .background(PlaybackWatcher(player: player, lines: lines, current: $current))
+        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "Chercher dans le texte")
+    }
+
+    private var emptyNote: some View {
+        Text(precise.isPending(session.id)
+             ? "Le texte arrive dès que la transcription est terminée."
+             : "Pas encore de texte.")
+            .foregroundStyle(.secondary)
+            .card()
+    }
+
+    private func found(_ count: Int) -> some View {
+        HStack {
+            Text(count == 0 ? "Rien pour « \(search) »" : "\(count) passage\(count > 1 ? "s" : "") avec « \(search) »")
+                .foregroundStyle(.secondary)
+            Spacer(minLength: 12)
+            Button("Tout afficher") { search = "" }
+        }
+        .font(.subheadline)
+        .padding(.horizontal, 4)
+    }
+
+    /// The two versions of the text, and the moments flagged while recording.
+    @ViewBuilder private var chips: some View {
+        let hasBoth = session.preciseSegments != nil && !session.liveSegments.isEmpty
+        if hasBoth || !session.markers.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    if hasBoth {
+                        Menu {
+                            Picker("Version", selection: $usePrecise) {
+                                Text("Texte précis").tag(true)
+                                Text("Texte du direct").tag(false)
+                            }
+                        } label: {
+                            Label(usePrecise ? "Texte précis" : "Texte du direct", systemImage: "chevron.up.chevron.down")
+                        }
+                        .menuStyle(.button)
+                        .buttonStyle(ChipStyle())
+                    }
+                    ForEach(session.markers) { marker in
+                        Button(Fmt.clock(marker.time), systemImage: "flag") {
+                            following = true
+                            player.seek(to: max(0, marker.time - 5))
+                        }
+                        .monospacedDigit()
+                        .buttonStyle(ChipStyle())
+                        .accessibilityLabel("Repère à \(Fmt.clock(marker.time))")
+                    }
+                }
+            }
+            .scrollClipDisabled()
+        }
     }
 }
 
-private struct SegmentRow: View {
-    let segment: TranscriptSegment
-    let speaker: String?
-    let speakerIndex: Int
-    let scale: Double
-    let isCurrent: Bool
-    let onTap: () -> Void
-
-    private static let palette: [Color] = [.blue, .orange, .green, .purple, .pink, .teal, .brown, .indigo]
+/// Reads the clock of the player on its own: the page is not drawn again five times a second.
+private struct PlaybackWatcher: View {
+    let player: AudioPlayerModel
+    let lines: [TranscriptLine]
+    @Binding var current: UUID?
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Button(action: onTap) {
-                Text(Fmt.clock(segment.start))
-                    .font(.caption.monospacedDigit())
-            }
-            .buttonStyle(.borderless)
-            VStack(alignment: .leading, spacing: 2) {
-                if let speaker {
-                    Text(speaker)
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(Self.palette[speakerIndex % Self.palette.count])
-                }
-                Text(segment.text)
-                    .font(.system(size: 17 * scale))
-                    .textSelection(.enabled)
-            }
-        }
-        .listRowBackground(isCurrent ? Color.accentColor.opacity(0.12) : Color.clear)
+        Color.clear
+            .onChange(of: player.currentTime) { update() }
+            .onChange(of: player.isPlaying) { update() }
+    }
+
+    private func update() {
+        let started = player.isPlaying || player.currentTime > 0
+        let heard = started ? TranscriptLine.heard(at: player.currentTime, in: lines) : nil
+        if heard != current { current = heard }
     }
 }
 
+/// A passage. Touching it plays the recording from there.
+private struct TranscriptRow: View {
+    let line: TranscriptLine
+    let query: String
+    let scale: Double
+    let isCurrent: Bool
+    let play: () -> Void
+
+    private var time: String { Fmt.clock(line.segment.start) }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            if let speaker = line.speaker {
+                SpeakerDisc(name: speaker)
+                    .opacity(line.startsTurn ? 1 : 0)
+                    .frame(height: line.startsTurn ? nil : 0, alignment: .top)
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                if let speaker = line.speaker, line.startsTurn {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(speaker)
+                            .fontWeight(.semibold)
+                        Spacer(minLength: 8)
+                        Text(time)
+                            .font(.caption)
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                    }
+                    .font(.subheadline)
+                }
+                Text(SessionSearch.highlighted(line.segment.text, query))
+                    .font(.system(size: 17 * scale))
+                    .lineSpacing(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if line.speaker == nil {
+                Text(time)
+                    .font(.caption)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .padding(.top, 3)
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.top, line.startsTurn ? 10 : 4)
+        .padding(.bottom, 6)
+        .background(isCurrent ? Color.accentColor.opacity(0.14) : .clear, in: .rect(cornerRadius: 18))
+        .contentShape(.rect)
+        .onTapGesture(perform: play)
+        .contextMenu {
+            Button("Écouter à partir de \(time)", systemImage: "play", action: play)
+            Button("Copier", systemImage: "doc.on.doc") { UIPasteboard.general.string = line.segment.text }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityHint("Écouter ce passage")
+    }
+}
+
+/// The precise pass of this recording: under way, failed, or still to be asked for.
 private struct PreciseStatus: View {
     let session: RecordingSession
     @Environment(PreciseEngine.self) private var precise
-    @Environment(AppSettings.self) private var settings
+    @Environment(SessionStore.self) private var store
 
     var body: some View {
         if let job = precise.current, job.sessionID == session.id {
-            VStack(alignment: .leading, spacing: 6) {
-                ProgressView(value: job.progress) {
-                    Text(job.stage).font(.subheadline)
-                }
+            VStack(alignment: .leading, spacing: 10) {
+                ProgressLine(title: job.stage, value: job.progress)
                 HStack {
-                    Text("Tu peux verrouiller l'iPhone, le traitement continue.")
-                        .font(.caption)
+                    Text("Tu peux verrouiller l'iPhone, ça continue.")
+                        .font(.footnote)
                         .foregroundStyle(.secondary)
-                    Spacer()
-                    Button("Annuler", role: .cancel) { precise.cancel(session.id) }
-                        .font(.caption)
+                    Spacer(minLength: 12)
+                    Button("Arrêter") { precise.cancel(session.id) }
+                        .font(.subheadline)
                 }
             }
+            .card()
         } else if precise.isPending(session.id) {
-            Label("En attente de la transcription précise…", systemImage: "clock")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-        } else if let model = session.preciseModel, session.preciseSegments != nil {
-            let speakers = session.speakerKeys.count
-            Label(speakers > 1 ? "Transcription précise · \(model) · \(speakers) intervenants" : "Transcription précise · \(model)",
-                  systemImage: "checkmark.seal.fill")
-                .font(.caption)
-                .foregroundStyle(.green)
-        } else {
-            VStack(alignment: .leading, spacing: 8) {
-                if let error = session.lastError {
-                    Text(error)
-                        .font(.caption)
-                        .foregroundStyle(.orange)
+            HStack {
+                Label("En attente de transcription précise", systemImage: "clock")
+                Spacer(minLength: 12)
+                Button("Annuler") { precise.cancel(session.id) }
+            }
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            .card()
+        } else if session.isUnfinishedImport {
+            TroubleLabel(text: session.lastError ?? "Import interrompu. Importe de nouveau le fichier.")
+                .card()
+        } else if session.preciseSegments != nil {
+            // It was made again, and failed: the text of the first time is still there.
+            if let error = session.lastError {
+                VStack(alignment: .leading, spacing: 12) {
+                    TroubleLabel(text: error)
+                    HStack(spacing: 20) {
+                        Button("Recommencer") { precise.enqueue(session.id) }
+                            .fontWeight(.semibold)
+                        Button("Fermer") { store.update(session.id) { $0.lastError = nil } }
+                    }
+                    .font(.subheadline)
                 }
+                .card()
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 12) {
+                if let error = session.lastError {
+                    TroubleLabel(text: error)
+                }
+                Text("La transcription précise réécoute tout sur l'iPhone, sans internet : plus fidèle que le direct, elle distingue aussi les voix.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
                 Button {
                     precise.enqueue(session.id)
                 } label: {
-                    Label("Lancer la transcription précise", systemImage: "waveform.badge.magnifyingglass")
+                    Label("Transcrire", systemImage: "waveform")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 4)
                 }
                 .buttonStyle(.borderedProminent)
-                Text("Retranscrit tout l'audio sur l'iPhone avec Parakeet, plus fidèle que le direct (et sépare les voix).")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                .buttonBorderShape(.capsule)
             }
+            .card()
         }
     }
 }
@@ -329,36 +454,72 @@ struct PlayerBar: View {
     let player: AudioPlayerModel
 
     var body: some View {
-        VStack(spacing: 4) {
-            Slider(
-                value: Binding(get: { player.currentTime }, set: { player.seek(to: $0, play: player.isPlaying) }),
-                in: 0...max(player.duration, 1))
+        VStack(spacing: 6) {
+            Position(player: player)
             HStack {
-                Text(Fmt.clock(player.currentTime))
-                    .font(.caption.monospacedDigit())
+                speed
+                    .frame(width: 56, alignment: .leading)
                 Spacer()
-                Button { player.skip(-15) } label: { Image(systemName: "gobackward.15") }
-                Button { player.toggle() } label: {
-                    Image(systemName: player.isPlaying ? "pause.circle.fill" : "play.circle.fill")
-                        .font(.system(size: 36))
+                Button("Reculer de 15 secondes", systemImage: "gobackward.15") { player.skip(-15) }
+                    .font(.title2)
+                Button(player.isPlaying ? "Pause" : "Lecture", systemImage: player.isPlaying ? "pause.fill" : "play.fill") {
+                    player.toggle()
                 }
-                Button { player.skip(15) } label: { Image(systemName: "goforward.15") }
+                .font(.title)
+                .contentTransition(.symbolEffect(.replace))
+                .frame(width: 72, height: 44)
+                Button("Avancer de 15 secondes", systemImage: "goforward.15") { player.skip(15) }
+                    .font(.title2)
                 Spacer()
-                Menu {
-                    ForEach([1.0, 1.25, 1.5, 2.0], id: \.self) { value in
-                        Button("\(value, specifier: "%g")×") { player.rate = Float(value) }
-                    }
-                } label: {
-                    Text("\(Double(player.rate), specifier: "%g")×")
-                        .font(.caption.weight(.semibold).monospacedDigit())
+                Color.clear.frame(width: 56, height: 1)
+            }
+            .labelStyle(.iconOnly)
+            .foregroundStyle(Color.primary)
+            .buttonStyle(PressStyle())
+        }
+        .padding(.horizontal, 18)
+        .padding(.top, 12)
+        .padding(.bottom, 8)
+        .glassEffect(.regular, in: .rect(cornerRadius: 30))
+        .frame(maxWidth: 560)
+        .padding(.horizontal, 12)
+        .padding(.bottom, 8)
+    }
+
+    private var speed: some View {
+        Menu {
+            Picker("Vitesse", selection: Binding(get: { player.rate }, set: { player.rate = $0 })) {
+                ForEach([1, 1.25, 1.5, 2] as [Float], id: \.self) { value in
+                    Text("\(Double(value), specifier: "%g")×").tag(value)
                 }
             }
-            .buttonStyle(.borderless)
+        } label: {
+            Text("\(Double(player.rate), specifier: "%g")×")
+                .font(.subheadline.weight(.semibold))
+                .monospacedDigit()
+                .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+                .contentShape(.rect)
         }
-        .padding(.horizontal)
-        .padding(.top, 8)
-        .padding(.bottom, 4)
-        .background(.bar)
+        .accessibilityLabel("Vitesse de lecture")
+    }
+
+    /// On its own: it moves five times a second.
+    private struct Position: View {
+        let player: AudioPlayerModel
+
+        var body: some View {
+            HStack(spacing: 10) {
+                Text(Fmt.clock(player.currentTime))
+                Slider(
+                    value: Binding(get: { player.currentTime }, set: { player.seek(to: $0, play: player.isPlaying) }),
+                    in: 0...max(player.duration, 1))
+                .accessibilityLabel("Position")
+                Text(Fmt.clock(player.duration))
+            }
+            .font(.caption)
+            .monospacedDigit()
+            .foregroundStyle(.secondary)
+        }
     }
 }
 
@@ -376,16 +537,31 @@ struct SpeakersSheet: View {
                 if let session = store.session(sessionID) {
                     Section {
                         ForEach(session.speakerKeys, id: \.self) { key in
-                            TextField(
-                                session.speakerLabel(key) ?? key,
-                                text: Binding(get: { names[key] ?? "" }, set: { names[key] = $0 }))
+                            HStack(alignment: .top, spacing: 12) {
+                                SpeakerDisc(name: name(key))
+                                VStack(alignment: .leading, spacing: 4) {
+                                    TextField(
+                                        Self.number(key),
+                                        text: Binding(get: { names[key] ?? "" }, set: { names[key] = $0 }))
+                                    .font(.body.weight(.semibold))
+                                    .submitLabel(.done)
+                                    // Their own words, to know who it is.
+                                    if let words = session.preciseSegments?.first(where: { $0.speaker == key })?.text {
+                                        Text("« \(words) »")
+                                            .font(.footnote)
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(2)
+                                    }
+                                }
+                            }
+                            .padding(.vertical, 2)
                         }
                     } footer: {
-                        Text("Les noms sont utilisés dans la transcription, les exports et les documents IA.")
+                        Text("Ces noms servent dans le texte, les partages et les documents de l'IA.")
                     }
                 }
             }
-            .navigationTitle("Intervenants")
+            .navigationTitle("Qui parle ?")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -408,4 +584,12 @@ struct SpeakersSheet: View {
         }
         .presentationDetents([.medium, .large])
     }
+
+    private func name(_ key: String) -> String {
+        let typed = names[key]?.trimmingCharacters(in: .whitespaces) ?? ""
+        return typed.isEmpty ? Self.number(key) : typed
+    }
+
+    /// "S2" → "Intervenant 2"
+    private static func number(_ key: String) -> String { "Intervenant \(key.drop { !$0.isNumber })" }
 }

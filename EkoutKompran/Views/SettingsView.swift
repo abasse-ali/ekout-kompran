@@ -1,21 +1,141 @@
 import SwiftUI
 
+/// The pages of the settings; some places of the app open straight on one of them.
+enum SettingsPage: String, Identifiable {
+    case all, ai, writing, live, precise, storage
+    var id: String { rawValue }
+}
+
 struct SettingsView: View {
     @Environment(AppSettings.self) private var settings
     @Environment(PreciseEngine.self) private var precise
     @Environment(SessionStore.self) private var store
-    @Environment(ModelRouter.self) private var router
     @Environment(\.dismiss) private var dismiss
+    @State private var path: [SettingsPage]
 
-    @State private var loadingModels = false
-    @State private var modelsError: String?
+    init(page: SettingsPage = .all) {
+        _path = State(initialValue: page == .all ? [] : [page])
+    }
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            List {
+                Section {
+                    row(.ai, "Intelligence artificielle", "brain", ai)
+                    row(.writing, "Titres et résumés", "text.alignleft", writing)
+                }
+                Section {
+                    row(.live, "Texte en direct", "captions.bubble", LiveLanguage.named(settings.liveLocaleID).label)
+                    row(.precise, "Transcription précise", "waveform", transcription)
+                }
+                Section {
+                    row(.storage, "Stockage", "internaldrive", "\(store.sessions.count) enregistrement\(store.sessions.count > 1 ? "s" : "")")
+                } footer: {
+                    Text(UpdateWatch.name)
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 8)
+                }
+            }
+            .listSectionSpacing(20)
+            .navigationTitle("Réglages")
+            .modifier(Closable(close: dismiss))
+            .navigationDestination(for: SettingsPage.self) { page in
+                Group {
+                    switch page {
+                    case .all: EmptyView()
+                    case .ai: AISettings()
+                    case .writing: WritingSettings()
+                    case .live: LiveSettings()
+                    case .precise: PreciseSettings()
+                    case .storage: StorageSettings()
+                    }
+                }
+                .navigationBarTitleDisplayMode(.inline)
+                .modifier(Closable(close: dismiss))
+            }
+        }
+        .tint(.blue)
+    }
+
+    private var ai: String {
+        !settings.hasAPIKey ? "Clé à ajouter" : settings.aiModel.isEmpty ? "Automatique" : ModelPicker.shortName(settings.aiModel)
+    }
+
+    private var writing: String {
+        switch (settings.autoTitle, settings.autoSummary) {
+        case (true, true): "Automatiques"
+        case (true, false): "Titres"
+        case (false, true): "Résumés"
+        case (false, false): "Non"
+        }
+    }
+
+    private var transcription: String {
+        if let download = precise.download { return "\(Int(download.fraction * 100)) %" }
+        return settings.preciseModelsReady ? settings.preciseModel.shortName : "À télécharger"
+    }
+
+    private func row(_ page: SettingsPage, _ title: LocalizedStringKey, _ icon: String, _ value: String) -> some View {
+        NavigationLink(value: page) {
+            LabeledContent {
+                Text(value).lineLimit(1)
+            } label: {
+                Label {
+                    Text(title)
+                } icon: {
+                    Image(systemName: icon).foregroundStyle(.tint)
+                }
+            }
+        }
+    }
+
+    /// Every page can close the settings at once.
+    private struct Closable: ViewModifier {
+        let close: DismissAction
+
+        func body(content: Content) -> some View {
+            content.toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Fermer", systemImage: "xmark") { close() }
+                }
+            }
+        }
+    }
+}
+
+/// A button that shows it is working.
+private struct WorkButton: View {
+    let title: LocalizedStringKey
+    let isWorking: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack {
+                Text(title)
+                if isWorking {
+                    Spacer()
+                    ProgressView()
+                }
+            }
+        }
+        .disabled(isWorking)
+    }
+}
+
+// MARK: - AI
+
+private struct AISettings: View {
+    @Environment(AppSettings.self) private var settings
+    @Environment(ModelRouter.self) private var router
+
+    @State private var loading = false
+    @State private var catalogError: String?
     @State private var testing = false
     @State private var testResult: String?
-    @State private var preparingLanguages = false
-    @State private var languagesResult: String?
-    @State private var storage: Int64 = 0
+    @State private var otherModel = ""
 
-    private var modelChoices: [String] {
+    private var choices: [String] {
         // The ones that write well first, then the rest of the catalog.
         let best = settings.cachedModels.isEmpty ? ModelPicker.known : ModelPicker.candidates(in: settings.cachedModels)
         var list = best + settings.cachedModels.filter { !best.contains($0) }
@@ -26,178 +146,74 @@ struct SettingsView: View {
 
     var body: some View {
         @Bindable var settings = settings
-        NavigationStack {
-            Form {
-                // MARK: AI
-                Section {
-                    SecureField("nvapi-…", text: $settings.apiKey)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .font(.body.monospaced())
-                    Link(destination: URL(string: "https://build.nvidia.com")!) {
-                        Label("Obtenir une clé gratuite sur build.nvidia.com", systemImage: "arrow.up.right.square")
-                    }
-                } header: {
-                    Text("Clé API NVIDIA")
-                } footer: {
-                    Text("Stockée dans le trousseau de l'iPhone. Seul le texte de la transcription est envoyé à NVIDIA, jamais l'audio.")
+        Form {
+            Section {
+                SecureField("nvapi-…", text: $settings.apiKey)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .font(.body.monospaced())
+                Link(destination: URL(string: "https://build.nvidia.com")!) {
+                    Label("Créer une clé gratuite", systemImage: "arrow.up.right")
                 }
-
-                Section {
-                    Picker("Modèle", selection: $settings.aiModel) {
-                        Text("Automatique").tag(ModelPicker.automatic)
-                        ForEach(modelChoices, id: \.self) { id in
-                            Text(id).tag(id)
-                        }
-                    }
-                    .pickerStyle(.navigationLink)
-                    if settings.aiModel.isEmpty {
-                        LabeledContent("En ce moment", value: ModelPicker.shortName(router.next))
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
-                    TextField("Identifiant d'un autre modèle", text: $settings.aiModel)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .font(.footnote.monospaced())
-                    Button {
-                        Task { await refreshModels() }
-                    } label: {
-                        HStack {
-                            Text("Actualiser la liste des modèles")
-                            if loadingModels { Spacer(); ProgressView() }
-                        }
-                    }
-                    .disabled(loadingModels)
-                    Button {
-                        Task { await testModel() }
-                    } label: {
-                        HStack {
-                            Text("Tester le modèle")
-                            if testing { Spacer(); ProgressView() }
-                        }
-                    }
-                    .disabled(testing || !settings.hasAPIKey)
-                    if let modelsError {
-                        Text(modelsError).font(.caption).foregroundStyle(.red)
-                    }
-                    if let testResult {
-                        Text(testResult).font(.caption).foregroundStyle(.secondary)
-                    }
-                } header: {
-                    Text("Modèle d'IA")
-                } footer: {
-                    Text("« Automatique » (conseillé) prend le meilleur modèle gratuit du moment, et passe tout seul au suivant quand NVIDIA en retire un ou qu'il ne répond pas. L'ordre des modèles et les consignes données à l'IA se mettent à jour sans réinstaller l'app.")
+                WorkButton(title: "Tester", isWorking: testing) { Task { await test() } }
+                    .disabled(!settings.hasAPIKey)
+                if let testResult {
+                    Text(testResult).font(.footnote).foregroundStyle(.secondary)
                 }
-
-                // MARK: Titles
-                Section {
-                    Toggle("Titres automatiques selon le contenu", isOn: $settings.autoTitle)
-                    Toggle("Résumé automatique", isOn: $settings.autoSummary)
-                        .disabled(!settings.hasAPIKey)
-                } footer: {
-                    Text("Titre : dit de quoi parle l'enregistrement, rédigé par l'IA si une clé NVIDIA est configurée, sinon tiré des mots-clés. Un titre que tu modifies n'est jamais remplacé.\nRésumé : écrit dès que la transcription précise est terminée. Le texte de chaque enregistrement est alors envoyé à NVIDIA sans que tu le demandes.")
-                }
-
-                // MARK: Live
-                Section {
-                    Picker("Langue au démarrage", selection: $settings.liveLocaleID) {
-                        ForEach(LiveLanguage.all) { language in
-                            Text(language.label).tag(language.id)
-                        }
-                    }
-                    Toggle("Garder l'écran allumé", isOn: $settings.keepScreenOn)
-                    VStack(alignment: .leading) {
-                        Text("Taille du texte : \(Int(settings.textScale * 100)) %")
-                        Slider(value: $settings.textScale, in: 0.8...2.0, step: 0.1)
-                    }
-                    Button {
-                        Task { await prepareLanguages() }
-                    } label: {
-                        HStack {
-                            Text("Installer le français et l'anglais hors ligne")
-                            if preparingLanguages { Spacer(); ProgressView() }
-                        }
-                    }
-                    .disabled(preparingLanguages)
-                    if let languagesResult {
-                        Text(languagesResult).font(.caption).foregroundStyle(.secondary)
-                    }
-                } header: {
-                    Text("Transcription en direct")
-                } footer: {
-                    Text("Faite par l'iPhone, sans internet. Pendant l'enregistrement, le bouton 🌐 passe du français à l'anglais. L'enregistrement continue écran verrouillé.")
-                }
-
-                // MARK: Precise
-                Section {
-                    Picker("Modèle", selection: $settings.preciseModel) {
-                        ForEach(PreciseModelChoice.allCases) { choice in
-                            Text(choice.label).tag(choice)
-                        }
-                    }
-                    .pickerStyle(.navigationLink)
-                    Toggle("Lancer après chaque enregistrement", isOn: $settings.autoPrecise)
-                    Toggle("Identifier les intervenants", isOn: $settings.diarization)
-                    Toggle("Compresser l'audio ensuite (÷8)", isOn: $settings.compressAudio)
-                    if let download = precise.download {
-                        ProgressView(value: download.fraction) {
-                            Text(download.label).font(.caption)
-                        }
-                    } else {
-                        Button {
-                            Task { await precise.prepareModels() }
-                        } label: {
-                            Label(settings.preciseModelsReady ? "Vérifier / mettre à jour les modèles" : "Télécharger les modèles (Wi-Fi conseillé)",
-                                  systemImage: settings.preciseModelsReady ? "checkmark.circle" : "arrow.down.circle")
-                        }
-                        .disabled(precise.current != nil)
-                    }
-                    if let error = precise.downloadError {
-                        Text(error).font(.caption).foregroundStyle(.red)
-                    }
-                } header: {
-                    Text("Transcription précise (sur l'iPhone)")
-                } footer: {
-                    Text("Après l'enregistrement, Parakeet (NVIDIA) retranscrit tout l'audio sur l'iPhone, sans internet : français, anglais et mélange des deux. Si l'app se ferme pendant le traitement sur un ancien iPhone, choisis Parakeet Redux.")
-                }
-
-                // MARK: Storage
-                Section("Stockage") {
-                    LabeledContent("Enregistrements", value: "\(store.sessions.count)")
-                    LabeledContent("Espace utilisé", value: Fmt.bytes(storage))
-                    if let free = Storage.free {
-                        LabeledContent("Libre sur l'iPhone", value: Fmt.bytes(free))
-                    }
-                    Text("Tout est dans l'app Fichiers > Sur mon iPhone > Mes Applis > Sessions. Pour en garder une sauvegarde, copie ce dossier ailleurs (iCloud Drive, PC) ; remis au même endroit, tout revient à l'ouverture suivante de l'app.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
+            } header: {
+                Text("Clé API NVIDIA")
+            } footer: {
+                Text("Gardée dans le trousseau de l'iPhone. Seul le texte part chez NVIDIA, jamais l'audio.")
             }
-            .navigationTitle("Réglages")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("OK") { dismiss() }
+
+            Section {
+                Picker("Modèle", selection: $settings.aiModel) {
+                    Text("Automatique").tag(ModelPicker.automatic)
+                    ForEach(choices, id: \.self) { id in
+                        Text(id).tag(id)
+                    }
                 }
+                .pickerStyle(.navigationLink)
+                if settings.aiModel.isEmpty {
+                    LabeledContent("En ce moment", value: ModelPicker.shortName(router.next))
+                        .font(.subheadline)
+                }
+                // Taken once it is whole: half a name is no model.
+                TextField("Nom d'un autre modèle", text: $otherModel)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .submitLabel(.done)
+                    .onSubmit {
+                        let name = otherModel.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !name.isEmpty { settings.aiModel = name }
+                        otherModel = ""
+                    }
+                WorkButton(title: "Actualiser la liste", isWorking: loading) { Task { await refresh() } }
+                if let catalogError {
+                    TroubleLabel(text: catalogError)
+                }
+            } header: {
+                Text("Modèle")
+            } footer: {
+                Text("« Automatique » prend le meilleur modèle gratuit du moment, et passe au suivant quand NVIDIA en retire un ou qu'il ne répond pas. L'ordre des modèles et les consignes de l'IA se mettent à jour sans réinstaller l'app.")
             }
-            .task {
-                storage = store.storageUsed()
-                if settings.cachedModels.isEmpty || Date().timeIntervalSince(settings.modelsReadAt) > 86_400 { await refreshModels() }
-            }
+        }
+        .navigationTitle("Intelligence artificielle")
+        .task {
+            if settings.cachedModels.isEmpty || Date().timeIntervalSince(settings.modelsReadAt) > 86_400 { await refresh() }
         }
     }
 
-    private func refreshModels() async {
-        loadingModels = true
-        modelsError = nil
+    private func refresh() async {
+        loading = true
+        catalogError = nil
         if let error = await router.refreshCatalog() {
-            modelsError = "Liste indisponible : \(error.localizedDescription)"
+            catalogError = "Liste indisponible : \(error.localizedDescription)"
         }
-        loadingModels = false
+        loading = false
     }
 
-    private func testModel() async {
+    private func test() async {
         testing = true
         testResult = "Question envoyée à NVIDIA…"
         let start = Date()
@@ -219,15 +235,162 @@ struct SettingsView: View {
         }
         testing = false
     }
+}
 
-    private func prepareLanguages() async {
-        preparingLanguages = true
-        languagesResult = nil
+// MARK: - Titles and summaries
+
+private struct WritingSettings: View {
+    @Environment(AppSettings.self) private var settings
+
+    var body: some View {
+        @Bindable var settings = settings
+        Form {
+            Section {
+                Toggle("Titres automatiques", isOn: $settings.autoTitle)
+            } footer: {
+                Text("Dit de quoi parle l'enregistrement : écrit par l'IA si une clé NVIDIA est là, sinon tiré des mots-clés. Un titre que tu modifies n'est jamais remplacé.")
+            }
+            Section {
+                Toggle("Résumés automatiques", isOn: $settings.autoSummary)
+                    .disabled(!settings.hasAPIKey)
+            } footer: {
+                Text(settings.hasAPIKey
+                     ? "Écrits dès que la transcription précise est terminée. Le texte de chaque enregistrement part alors chez NVIDIA sans que tu le demandes."
+                     : "Il faut d'abord une clé NVIDIA : Réglages › Intelligence artificielle.")
+            }
+        }
+        .navigationTitle("Titres et résumés")
+    }
+}
+
+// MARK: - Live text
+
+private struct LiveSettings: View {
+    @Environment(AppSettings.self) private var settings
+    @State private var preparing = false
+    @State private var prepared: String?
+
+    var body: some View {
+        @Bindable var settings = settings
+        Form {
+            Section {
+                Picker("Langue au démarrage", selection: $settings.liveLocaleID) {
+                    ForEach(LiveLanguage.all) { language in
+                        Text(language.label).tag(language.id)
+                    }
+                }
+                Toggle("Garder l'écran allumé", isOn: $settings.keepScreenOn)
+            } footer: {
+                Text("Pendant l'enregistrement, le bouton de la langue passe du français à l'anglais. L'enregistrement continue écran verrouillé.")
+            }
+            Section("Taille du texte") {
+                Text("Bonjour à tous, on commence.")
+                    .font(.system(size: 17 * settings.textScale))
+                Slider(value: $settings.textScale, in: 0.8...2.0, step: 0.1) {
+                    Text("Taille du texte")
+                } minimumValueLabel: {
+                    Image(systemName: "textformat.size.smaller")
+                } maximumValueLabel: {
+                    Image(systemName: "textformat.size.larger")
+                }
+                .foregroundStyle(.secondary)
+            }
+            Section {
+                WorkButton(title: "Installer le français et l'anglais", isWorking: preparing) { Task { await prepare() } }
+                if let prepared {
+                    Text(prepared).font(.footnote).foregroundStyle(.secondary)
+                }
+            } footer: {
+                Text("Le texte en direct est écrit par l'iPhone lui-même, sans internet une fois les langues installées.")
+            }
+        }
+        .navigationTitle("Texte en direct")
+    }
+
+    private func prepare() async {
+        preparing = true
+        prepared = nil
         let outcome = await LiveTranscriber.prepare(localeIDs: ["fr-FR", "en-US"])
-        languagesResult = outcome
+        prepared = outcome
             .sorted { $0.key < $1.key }
             .map { "\(LiveLanguage.named($0.key).label) : \($0.value ? "prêt" : "indisponible")" }
             .joined(separator: " · ")
-        preparingLanguages = false
+        preparing = false
+    }
+}
+
+// MARK: - Precise transcription
+
+private struct PreciseSettings: View {
+    @Environment(AppSettings.self) private var settings
+    @Environment(PreciseEngine.self) private var precise
+
+    var body: some View {
+        @Bindable var settings = settings
+        Form {
+            Section {
+                if let download = precise.download {
+                    ProgressLine(title: download.label, value: download.fraction)
+                } else {
+                    Button {
+                        Task { await precise.prepareModels() }
+                    } label: {
+                        Label(
+                            settings.preciseModelsReady ? "Vérifier les modèles" : "Télécharger les modèles",
+                            systemImage: settings.preciseModelsReady ? "checkmark.circle" : "arrow.down.circle")
+                    }
+                    .disabled(precise.current != nil)
+                }
+                if let error = precise.downloadError {
+                    TroubleLabel(text: error)
+                }
+            } footer: {
+                Text("Après l'enregistrement, Parakeet réécoute tout sur l'iPhone, sans internet : français, anglais et mélange des deux. À télécharger une fois, en Wi-Fi.")
+            }
+            Section {
+                Picker("Modèle", selection: $settings.preciseModel) {
+                    ForEach(PreciseModelChoice.allCases) { choice in
+                        Text(choice.label).tag(choice)
+                    }
+                }
+                .pickerStyle(.inline)
+                .labelsHidden()
+            } header: {
+                Text("Modèle")
+            } footer: {
+                Text("Si l'app se ferme pendant la transcription, prends le modèle léger.")
+            }
+            Section {
+                Toggle("Après chaque enregistrement", isOn: $settings.autoPrecise)
+                Toggle("Distinguer les voix", isOn: $settings.diarization)
+                Toggle("Alléger l'audio ensuite", isOn: $settings.compressAudio)
+            } footer: {
+                Text("Allégé, l'audio prend 8 fois moins de place.")
+            }
+        }
+        .navigationTitle("Transcription précise")
+    }
+}
+
+// MARK: - Storage
+
+private struct StorageSettings: View {
+    @Environment(SessionStore.self) private var store
+    @State private var used: Int64?
+
+    var body: some View {
+        Form {
+            Section {
+                LabeledContent("Enregistrements", value: "\(store.sessions.count)")
+                LabeledContent("Place prise", value: used.map(Fmt.bytes) ?? "…")
+                if let free = Storage.free {
+                    LabeledContent("Libre sur l'iPhone", value: Fmt.bytes(free))
+                }
+            } footer: {
+                Text("Tout est dans l'app Fichiers › Sur mon iPhone › Mes Applis › Sessions. Pour en garder une sauvegarde, copie ce dossier ailleurs (iCloud Drive, PC). Remis au même endroit, tout revient à l'ouverture suivante de l'app.")
+            }
+        }
+        .navigationTitle("Stockage")
+        .task { used = store.storageUsed() }
     }
 }

@@ -111,6 +111,12 @@ let start = date(8, 9)
 check("AltStore : la veille, puis tous les six jours", Signature.weekly(from: start, count: 3, now: date(2, 9)), [date(7, 9), date(13, 9), date(19, 9)])
 check("AltStore : le rappel suivant seulement", Signature.weekly(from: start, count: 2, now: date(14, 9)), [date(19, 9), date(25, 9)])
 
+check("menu : tranquille", Renewal(situation: .until(end), now: date(24, 9)).title, "Installée jusqu'au 31 décembre")
+check("menu : ce qui reste", Renewal(situation: .until(end), now: date(24, 9)).left, "Encore 7 jours")
+check("menu : bientôt", Renewal(situation: .until(end), now: date(30, 9)).title, "À renouveler avant \(Signature.day(end))")
+check("menu : AltStore ne met jamais en rouge", Renewal(situation: .atLeast(end), now: date(31, 8)).urgency, .soon)
+check("menu : renouvelée, plus de date", Renewal(situation: .renewed, now: date(31, 10)).left, nil)
+
 // MARK: A newer version
 
 let page = #"{"tag_name":"v57","name":"Mes Applis","body":"Ekout Kompran 1.2 : idées de demandes (#12)\n\n## Nouveau\n- Rien"}"#
@@ -145,6 +151,33 @@ check("extrait autour du mot", cut.contains("trésor"), true)
 check("extrait coupé des deux côtés", cut.hasPrefix("…") && cut.hasSuffix("…"), true)
 let bold = SessionSearch.highlighted("Le Budget, le budget.", "budget")
 check("mots en gras", bold.runs.filter { $0.inlinePresentationIntent == .stronglyEmphasized }.count, 2)
+
+// MARK: The recordings, month by month
+
+func made(_ year: Int, _ month: Int, _ day: Int) -> RecordingSession {
+    RecordingSession(title: "\(day)", createdAt: calendar.date(from: DateComponents(year: year, month: month, day: day, hour: 12))!, liveLocale: "fr-FR")
+}
+let months = RecordingMonth.group(
+    [made(2026, 12, 25), made(2026, 12, 2), made(2026, 8, 30), made(2025, 12, 31)], now: date(25, 12), calendar: calendar)
+check("un titre par mois, l'année si c'en est une autre", months.map(\.title), ["Décembre", "Août", "Décembre 2025"])
+check("dans l'ordre", months.map { $0.sessions.map(\.title) }, [["25", "2"], ["30"], ["31"]])
+check("aucun enregistrement", RecordingMonth.group([]).count, 0)
+
+// MARK: The text as a conversation
+
+var talk = recording("Entretien", [])
+talk.preciseSegments = [("S1", "Bonjour."), ("S1", "On commence."), ("S2", "Oui, bonjour."), ("S1", "Très bien.")].enumerated().map {
+    TranscriptSegment(start: Double($0.offset * 10), end: Double($0.offset * 10 + 9), text: $0.element.1, speaker: $0.element.0)
+}
+talk.speakerNames = ["S1": "Camille"]
+let lines = TranscriptLine.build(talk.preciseSegments!, of: talk)
+check("la voix est nommée quand elle change", lines.map(\.startsTurn), [true, false, true, true])
+check("avec son nom", lines.map(\.speaker), ["Camille", "Camille", "Intervenant 2", "Camille"])
+check("passages trouvés : chacun dit qui parle", TranscriptLine.build(talk.preciseSegments!, of: talk, query: "bonjour").map(\.startsTurn), [true, true])
+check("une seule voix : pas de nom", TranscriptLine.build(Array(talk.preciseSegments!.prefix(2)), of: talk).map(\.speaker), [nil, nil])
+check("passage entendu", TranscriptLine.heard(at: 25, in: lines), talk.preciseSegments![2].id)
+check("avant le premier mot", TranscriptLine.heard(at: -1, in: lines), nil)
+check("initiales", ["Camille", "Intervenant 2", "élodie martin", "  "].map(RecordingSession.initial), ["C", "2", "É", "?"])
 
 // MARK: What the AI writes
 

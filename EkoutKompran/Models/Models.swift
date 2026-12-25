@@ -152,6 +152,16 @@ struct RecordingSession: Codable, Identifiable, Hashable, Sendable {
         return seen
     }
 
+    /// "Camille" → "C", "Intervenant 2" → "2"
+    static func initial(of name: String) -> String {
+        let last = name.split(separator: " ").last ?? ""
+        if !last.isEmpty, last.allSatisfy(\.isNumber) { return String(last) }
+        return name.first { $0.isLetter || $0.isNumber }.map { $0.uppercased() } ?? "?"
+    }
+
+    /// An import cut before its end: the app was closed meanwhile, there is nothing to transcribe.
+    var isUnfinishedImport: Bool { isImported && duration <= 0 }
+
     func speakerLabel(_ key: String?) -> String? {
         guard let key else { return nil }
         if let name = speakerNames[key]?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {

@@ -19,6 +19,8 @@ final class Hub {
     var noticeTitle = "Pas maintenant"
     /// A shortcut asked for a recording: Ekout Kompran starts it as it opens.
     var wantsRecording = false
+    /// A recording chosen in the menu: Ekout Kompran opens on it.
+    var wantsSession: UUID?
     private(set) var isClosingWebTrad = false
 
     private let recorder: RecordingController
@@ -48,6 +50,17 @@ final class Hub {
         }
     }
 
+    /// Starts a recording, or shows the one under way.
+    func record() {
+        wantsRecording = true
+        screen = .ekout
+    }
+
+    func open(session id: UUID) {
+        wantsSession = id
+        screen = .ekout
+    }
+
     /// Back to the menu (three-finger long press, or the button in Ekout).
     func requestLauncher() {
         switch screen {
@@ -67,8 +80,7 @@ final class Hub {
         switch action {
         case .record:
             if screen == .webtrad { await leaveWebTrad() }
-            screen = .ekout
-            wantsRecording = true
+            record()
         case .open(let target):
             guard target != screen else { return }
             if screen == .webtrad { await leaveWebTrad() }

@@ -63,10 +63,15 @@ enum Signature {
     }
 
     /// "mardi 6 janvier à 07:58"
-    static func day(_ date: Date) -> String {
+    static func day(_ date: Date) -> String { format(date, "EEEE d MMMM 'à' HH:mm") }
+
+    /// "6 janvier"
+    static func date(_ date: Date) -> String { format(date, "d MMMM") }
+
+    private static func format(_ date: Date, _ pattern: String) -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "fr_FR")
-        formatter.dateFormat = "EEEE d MMMM 'à' HH:mm"
+        formatter.dateFormat = pattern
         return formatter.string(from: date)
     }
 

@@ -7,6 +7,8 @@ import Observation
 @Observable
 final class SessionStore {
     private(set) var sessions: [RecordingSession] = []
+    /// Goes up with each change: what was worked out from the recordings is then worked out again.
+    private(set) var revision = 0
 
     let root: URL
     private let encoder: JSONEncoder
@@ -46,6 +48,7 @@ final class SessionStore {
             title: title ?? "Enregistrement du \(formatter.string(from: Date()))", liveLocale: locale)
         try? FileManager.default.createDirectory(at: folder(for: session.id), withIntermediateDirectories: true)
         sessions.insert(session, at: 0)
+        revision += 1
         write(session)
         return session
     }
@@ -54,6 +57,7 @@ final class SessionStore {
     func update(_ id: UUID, persist: Bool = true, _ change: (inout RecordingSession) -> Void) {
         guard let index = sessions.firstIndex(where: { $0.id == id }) else { return }
         change(&sessions[index])
+        revision += 1
         if persist { write(sessions[index]) }
     }
 
@@ -63,6 +67,7 @@ final class SessionStore {
 
     func delete(_ id: UUID) {
         sessions.removeAll { $0.id == id }
+        revision += 1
         try? FileManager.default.removeItem(at: folder(for: id))
     }
 
@@ -109,6 +114,11 @@ final class SessionStore {
             } else if session.state == .processing {
                 session.state = session.preciseSegments == nil ? .recorded : .ready
                 write(session)
+            } else if session.isUnfinishedImport, session.state != .failed {
+                session.state = .failed
+                session.lastError = "Import interrompu (app fermée). Importe de nouveau le fichier."
+                write(session)
+                try? fm.removeItem(at: folder.appending(path: session.audioFile))
             }
             loaded.append(session)
         }

@@ -13,7 +13,9 @@ struct AIJob: Equatable {
 @Observable
 final class AIService {
     private(set) var jobs: [UUID: AIJob] = [:]
-    var errors: [UUID: String] = [:]
+    private(set) var errors: [UUID: String] = [:]
+    /// What was asked when it failed, to ask it again without typing anything.
+    @ObservationIgnored private var failed: [UUID: AIKind] = [:]
 
     private let store: SessionStore
     private let settings: AppSettings
@@ -49,6 +51,16 @@ final class AIService {
         start(kind: .answer, id: id)
     }
 
+    /// Asks again what failed, or the last question if it never got an answer.
+    func retry(_ id: UUID) {
+        start(kind: failed[id] ?? .answer, id: id)
+    }
+
+    func dismissError(_ id: UUID) {
+        errors[id] = nil
+        failed[id] = nil
+    }
+
     func cancel(_ id: UUID) {
         tasks[id]?.cancel()
     }
@@ -61,15 +73,15 @@ final class AIService {
 
     private func start(kind: AIKind, id: UUID) {
         guard jobs[id] == nil else { return }
-        errors[id] = nil
+        dismissError(id)
         guard settings.hasAPIKey else {
-            errors[id] = "Ajoute ta clé API NVIDIA dans Réglages (icône ⚙︎)."
+            fail(id, kind, "Ajoute d'abord ta clé API NVIDIA (gratuite).")
             return
         }
         guard let session = store.session(id) else { return }
         let transcript = TranscriptFormatter.forAI(session)
         guard !transcript.isEmpty else {
-            errors[id] = "La transcription est vide."
+            fail(id, kind, "Il n'y a pas encore de texte à lire dans cet enregistrement.")
             return
         }
         jobs[id] = AIJob(kind: kind)
@@ -92,14 +104,19 @@ final class AIService {
             } catch let error as URLError where error.code == .cancelled {
                 // Stopped by the user.
             } catch let error as URLError {
-                self.errors[id] = "Problème de connexion : \(error.localizedDescription)"
+                self.fail(id, kind, "Problème de connexion : \(error.localizedDescription)")
             } catch {
-                self.errors[id] = error.localizedDescription
+                self.fail(id, kind, error.localizedDescription)
             }
             self.jobs[id] = nil
             self.tasks[id] = nil
             if self.jobs.isEmpty { self.background.end(success: true) }
         }
+    }
+
+    private func fail(_ id: UUID, _ kind: AIKind, _ message: String) {
+        errors[id] = message
+        failed[id] = kind
     }
 
     /// A text, and the model that wrote it.

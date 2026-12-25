@@ -29,7 +29,7 @@ catalog = {
     "name": "Mes Applis",
     "subtitle": "Ekout Kompran et WebTrad",
     "website": f"https://github.com/{REPOSITORY}",
-    "tintColor": "#2F6BFF",
+    "tintColor": "#007AFF",
     "apps": [{
         "name": info["CFBundleDisplayName"],
         # AltStore adds the team's identifier to it, as Sideloadly does: with the same Apple ID,
@@ -40,7 +40,7 @@ catalog = {
         "localizedDescription": "Deux apps en une : Ekout Kompran (transcription en direct, résumé et rédaction par IA) "
                                 "et WebTrad (traduction de webtoons, manhwa et mangas).",
         "iconURL": f"https://raw.githubusercontent.com/{REPOSITORY}/main/EkoutKompran/Assets.xcassets/AppIcon.appiconset/icon.png",
-        "tintColor": "#2F6BFF",
+        "tintColor": "#007AFF",
         "category": "utilities",
         # AltStore refuses a file that does not match these exactly.
         "versions": [{

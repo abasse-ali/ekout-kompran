@@ -24,9 +24,23 @@ final class WebTradContainer {
 
     func makeController() -> CAPBridgeViewController {
         if let controller { return controller }
-        let created = CAPBridgeViewController()
+        let created = WebTradController()
         controller = created
         return created
+    }
+
+    /// Until its first screen is drawn; never more than a few seconds, whatever its page does.
+    func waitUntilDrawn() async {
+        let start = Date()
+        while !Task.isCancelled, Date().timeIntervalSince(start) < 8 {
+            if let webView = controller?.webView {
+                let count = try? await webView.evaluateJavaScript("(document.getElementById('root') || {}).childElementCount || 0")
+                if let count = count as? Int, count > 0 { break }
+            }
+            try? await Task.sleep(for: .milliseconds(80))
+        }
+        // Its styles are applied, its first image shown.
+        try? await Task.sleep(for: .milliseconds(120))
     }
 
     /// Stops WebTrad cleanly: its "keep alive" silent audio and volume-button watch would
@@ -50,8 +64,6 @@ final class WebTradContainer {
         self.controller = nil
     }
 
-    static let background = UIColor(red: 15 / 255, green: 14 / 255, blue: 20 / 255, alpha: 1)
-
     private static let stopScript = """
     (function () {
       try {
@@ -69,11 +81,34 @@ final class WebTradContainer {
     """
 }
 
+/// Around the page and before it: the background WebTrad itself has, light or dark.
+private final class WebTradController: CAPBridgeViewController {
+    override func capacitorDidLoad() {
+        super.capacitorDidLoad()
+        webView?.backgroundColor = .systemGroupedBackground
+        webView?.scrollView.backgroundColor = .systemGroupedBackground
+    }
+}
+
 struct WebTradScreen: View {
+    @State private var isDrawn = false
+
     var body: some View {
         WebTradRepresentable()
             .ignoresSafeArea()
-            .background(Color(uiColor: WebTradContainer.background).ignoresSafeArea())
+            .overlay {
+                if !isDrawn {
+                    ZStack {
+                        Look.ground.ignoresSafeArea()
+                        HomeIcon(name: "IconWebTrad", size: 104)
+                    }
+                    .transition(.opacity)
+                }
+            }
+            .task {
+                await WebTradContainer.shared.waitUntilDrawn()
+                withAnimation(.easeOut(duration: 0.25)) { isDrawn = true }
+            }
     }
 }
 

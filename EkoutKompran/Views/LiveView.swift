@@ -1,89 +1,71 @@
 import SwiftUI
+import UIKit
 
-/// Full-screen live transcript while recording.
+/// The recording under way: the sound, the words as they come, and three buttons.
 struct LiveView: View {
     @Environment(RecordingController.self) private var rec
-    @Environment(AppSettings.self) private var settings
     let onFinish: (UUID?) -> Void
 
-    @State private var confirmStop = false
-    @State private var followLive = true
-    @State private var isAtBottom = true
-    @State private var markerFlash = false
-
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            Divider()
+        Group {
             if let error = rec.errorMessage, !rec.isRecording {
-                errorView(error)
+                trouble(error)
             } else {
-                transcript
+                LiveTranscript()
+                    .safeAreaBar(edge: .top) { LiveHeader() }
+                    .safeAreaBar(edge: .bottom) { LiveControls(onFinish: onFinish) }
             }
-            Divider()
-            controls
         }
-        .background(Color(.systemBackground))
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(.systemBackground).ignoresSafeArea())
+        .overlay {
+            if rec.isStopping {
+                ProgressView("Finalisation…")
+                    .padding(20)
+                    .glassEffect(.regular, in: .rect(cornerRadius: Look.corner))
+            }
+        }
         .task {
             if !rec.isRecording {
                 await rec.start()
             }
         }
-        .confirmationDialog("Arrêter l'enregistrement ?", isPresented: $confirmStop, titleVisibility: .visible) {
-            Button("Arrêter et enregistrer", role: .destructive) {
-                Task {
-                    let id = await rec.stop()
-                    onFinish(id)
-                }
-            }
-            Button("Continuer l'enregistrement", role: .cancel) {}
-        } message: {
-            Text(settings.autoPrecise
-                 ? "La transcription précise démarrera automatiquement."
-                 : "Tu pourras lancer la transcription précise depuis l'enregistrement.")
-        }
     }
 
-    // MARK: Header
+    private func trouble(_ message: String) -> some View {
+        ContentUnavailableView {
+            Label("Enregistrement impossible", systemImage: "mic.slash")
+        } description: {
+            Text(message)
+        } actions: {
+            Button("Fermer") { onFinish(nil) }
+                .buttonStyle(.glassProminent)
+                .controlSize(.large)
+            Link("Ouvrir les Réglages de l'iPhone", destination: URL(string: UIApplication.openSettingsURLString)!)
+                .padding(.top, 8)
+        }
+    }
+}
 
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 12) {
+// MARK: - Header
+
+private struct LiveHeader: View {
+    @Environment(RecordingController.self) private var rec
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
                 Circle()
-                    .fill(rec.isPaused ? Color.orange : Color.red)
+                    .fill(rec.isRecording && !rec.isPaused ? Color.red : Color.secondary.opacity(0.4))
                     .frame(width: 12, height: 12)
-                    .opacity(rec.isRecording ? 1 : 0.3)
-                Text(Fmt.clock(rec.elapsed))
-                    .font(.title2.weight(.bold).monospacedDigit())
-                LevelMeter(level: rec.level)
-                    .frame(width: 70, height: 14)
-                Spacer()
-                Menu {
-                    ForEach(LiveLanguage.all) { language in
-                        Button {
-                            Task { await rec.switchLanguage(to: language.id) }
-                        } label: {
-                            if language.id == rec.localeID {
-                                Label(language.label, systemImage: "checkmark")
-                            } else {
-                                Text(language.label)
-                            }
-                        }
-                    }
-                } label: {
-                    Label(LiveLanguage.named(rec.localeID).short, systemImage: "globe")
-                        .font(.headline)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(.thinMaterial, in: Capsule())
-                }
-                .disabled(!rec.isRecording)
+                Clock()
+                Spacer(minLength: 12)
+                LanguageMenu()
             }
+            Waveform()
+                .frame(height: 48)
             if let warning = rec.warning {
-                Label(warning, systemImage: "exclamationmark.triangle.fill")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.orange)
-                    .fixedSize(horizontal: false, vertical: true)
+                TroubleLabel(text: warning)
             }
             if let status = rec.status {
                 Text(status)
@@ -92,40 +74,113 @@ struct LiveView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(.horizontal)
-        .padding(.vertical, 10)
+        .padding(.horizontal, 20)
+        .padding(.top, 8)
+        .padding(.bottom, 12)
+        .column()
+        .animation(.default, value: rec.warning)
     }
 
-    // MARK: Transcript
+    /// On its own: it moves ten times a second.
+    private struct Clock: View {
+        @Environment(RecordingController.self) private var rec
 
-    private var transcript: some View {
+        var body: some View {
+            Text(Fmt.clock(rec.elapsed))
+                .font(.largeTitle.weight(.semibold))
+                .monospacedDigit()
+        }
+    }
+}
+
+private struct LanguageMenu: View {
+    @Environment(RecordingController.self) private var rec
+
+    var body: some View {
+        Menu {
+            Picker("Langue", selection: Binding(get: { rec.localeID }, set: { id in Task { await rec.switchLanguage(to: id) } })) {
+                ForEach(LiveLanguage.all) { language in
+                    Text(language.label).tag(language.id)
+                }
+            }
+        } label: {
+            Label(LiveLanguage.named(rec.localeID).label, systemImage: "globe")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Color.primary)
+                .lineLimit(1)
+                .padding(.horizontal, 14)
+                .frame(minHeight: 40)
+                .glassEffect(.regular.interactive(), in: .capsule)
+        }
+        .disabled(!rec.isRecording)
+        .accessibilityLabel("Langue parlée : \(LiveLanguage.named(rec.localeID).label)")
+    }
+}
+
+/// The sound of the last seconds, the newest on the right: one look says that the microphone hears.
+private struct Waveform: View {
+    @Environment(RecordingController.self) private var rec
+    @State private var levels: [Float] = []
+    private static let bar: CGFloat = 3
+    private static let step: CGFloat = 6
+
+    var body: some View {
+        Canvas { context, size in
+            let count = Int(size.width / Self.step)
+            for back in 0..<count {
+                let level = back < levels.count ? CGFloat(levels[levels.count - 1 - back]) : 0
+                let height = max(Self.bar, min(level, 1) * size.height)
+                let x = size.width - CGFloat(back) * Self.step - Self.bar
+                let bar = CGRect(x: x, y: (size.height - height) / 2, width: Self.bar, height: height)
+                let strength = back < levels.count ? 1 - 0.75 * Double(back) / Double(count) : 0.15
+                context.fill(Path(roundedRect: bar, cornerRadius: Self.bar / 2), with: .color(.primary.opacity(strength)))
+            }
+        }
+        .onChange(of: rec.elapsed) {
+            levels.append(rec.level)
+            if levels.count > 240 { levels.removeFirst(levels.count - 240) }
+        }
+        .opacity(rec.isPaused ? 0.4 : 1)
+        .accessibilityHidden(true)
+    }
+}
+
+// MARK: - Transcript
+
+private struct LiveTranscript: View {
+    @Environment(RecordingController.self) private var rec
+    @Environment(AppSettings.self) private var settings
+    @State private var followLive = true
+    @State private var isAtBottom = true
+
+    var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 12) {
+                LazyVStack(alignment: .leading, spacing: 14) {
                     if rec.segments.isEmpty && rec.volatileText.isEmpty {
                         Text(placeholder)
-                            .font(.system(size: 20 * settings.textScale))
                             .foregroundStyle(.tertiary)
-                            .padding(.top, 40)
                     }
                     ForEach(rec.segments) { segment in
                         Text(segment.text)
-                            .font(.system(size: 22 * settings.textScale))
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .textSelection(.enabled)
                     }
                     if !rec.volatileText.isEmpty {
                         Text(rec.volatileText)
-                            .font(.system(size: 22 * settings.textScale))
                             .foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     Color.clear.frame(height: 1).id("bottom")
                 }
-                .padding()
+                .font(.system(size: 22 * settings.textScale))
+                .lineSpacing(3)
+                .padding(20)
+                .column()
             }
             .onScrollGeometryChange(for: Bool.self) { geometry in
-                geometry.contentOffset.y + geometry.containerSize.height >= geometry.contentSize.height - 80
+                let end = geometry.contentSize.height + geometry.contentInsets.bottom
+                return geometry.contentOffset.y + geometry.containerSize.height >= end - 80
             } action: { _, atBottom in
                 isAtBottom = atBottom
                 if atBottom { followLive = true }
@@ -147,15 +202,13 @@ struct LiveView: View {
             }
             .overlay(alignment: .bottomTrailing) {
                 if !followLive {
-                    Button {
+                    Button("Direct", systemImage: "arrow.down") {
                         followLive = true
                         withAnimation { proxy.scrollTo("bottom", anchor: .bottom) }
-                    } label: {
-                        Label("Direct", systemImage: "arrow.down")
-                            .font(.subheadline.weight(.semibold))
                     }
-                    .buttonStyle(.borderedProminent)
-                    .padding()
+                    .font(.subheadline.weight(.semibold))
+                    .buttonStyle(.glassProminent)
+                    .padding(20)
                 }
             }
         }
@@ -163,158 +216,76 @@ struct LiveView: View {
 
     private var placeholder: String {
         if rec.isStarting { return "Démarrage du micro…" }
-        guard rec.liveUnavailable else { return "Parle, la transcription apparaît ici…" }
+        guard rec.liveUnavailable else { return "Parle, le texte apparaît ici…" }
         return settings.autoPrecise
             ? "Le son est enregistré. Le texte arrivera à la fin."
             : "Le son est enregistré. Le texte viendra avec la transcription précise."
     }
+}
 
-    private func errorView(_ message: String) -> some View {
-        VStack(spacing: 16) {
-            Spacer()
-            Image(systemName: "mic.slash")
-                .font(.system(size: 44))
-                .foregroundStyle(.secondary)
-            Text(message)
-                .multilineTextAlignment(.center)
-            Button("Fermer") { onFinish(nil) }
-                .buttonStyle(.borderedProminent)
-            Spacer()
-        }
-        .padding()
-        .frame(maxWidth: .infinity)
-    }
+// MARK: - Controls
 
-    // MARK: Controls
+private struct LiveControls: View {
+    @Environment(RecordingController.self) private var rec
+    @Environment(AppSettings.self) private var settings
+    let onFinish: (UUID?) -> Void
 
-    private var controls: some View {
-        HStack(alignment: .top, spacing: 0) {
-            RoundControl(
-                systemImage: rec.isPaused ? "play.fill" : "pause.fill",
-                label: rec.isPaused ? "Reprendre" : "Pause",
-                tint: rec.isPaused ? .orange : .primary
-            ) {
+    @State private var confirmStop = false
+    @State private var marked = false
+
+    var body: some View {
+        HStack(spacing: 0) {
+            control(rec.isPaused ? "Reprendre" : "Pause", icon: rec.isPaused ? "play.fill" : "pause.fill") {
                 rec.togglePause()
             }
-            .frame(maxWidth: .infinity)
-
-            StopControl {
+            control("Arrêter", icon: "stop.fill") {
                 confirmStop = true
             }
-            .frame(maxWidth: .infinity)
-
-            RoundControl(
-                systemImage: markerFlash ? "star.fill" : "star",
-                label: markerFlash ? "Marqué" : "Repère",
-                tint: markerFlash ? .yellow : .primary
-            ) {
+            .foregroundStyle(.red)
+            .accessibilityLabel("Arrêter l'enregistrement")
+            // On the button itself: the question comes out of it.
+            .confirmationDialog("Arrêter l'enregistrement ?", isPresented: $confirmStop, titleVisibility: .visible) {
+                Button("Arrêter et enregistrer", role: .destructive) {
+                    Task { onFinish(await rec.stop()) }
+                }
+                Button("Continuer", role: .cancel) {}
+            } message: {
+                Text(settings.autoPrecise
+                     ? "La transcription précise démarrera toute seule."
+                     : "Tu pourras lancer la transcription précise depuis l'enregistrement.")
+            }
+            control(marked ? "Marqué" : "Repère", icon: marked ? "flag.fill" : "flag") {
                 rec.addMarker()
-                markerFlash = true
+                marked = true
                 Task {
                     try? await Task.sleep(for: .seconds(1))
-                    markerFlash = false
+                    marked = false
                 }
             }
-            .frame(maxWidth: .infinity)
+            .foregroundStyle(marked ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
             .sensoryFeedback(.success, trigger: rec.markers.count)
         }
-        .disabled(!rec.isRecording || rec.isStopping)
-        .opacity(rec.isRecording ? 1 : 0.5)
-        .padding(.top, 16)
+        .padding(8)
+        .glassEffect(.regular, in: .capsule)
+        .frame(maxWidth: 440)
+        .padding(.horizontal, 20)
         .padding(.bottom, 8)
-        .overlay {
-            if rec.isStopping {
-                ProgressView("Finalisation…")
-                    .padding()
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
-            }
-        }
+        .disabled(!rec.isRecording || rec.isStopping)
     }
-}
 
-/// Round button with its label underneath (pause, marker).
-private struct RoundControl: View {
-    let systemImage: String
-    let label: String
-    let tint: Color
-    let action: () -> Void
-
-    var body: some View {
+    private func control(_ title: LocalizedStringKey, icon: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            VStack(spacing: 8) {
-                Image(systemName: systemImage)
-                    .font(.system(size: 24, weight: .semibold))
-                    .foregroundStyle(tint)
-                    .frame(width: 64, height: 64)
-                    .background(Color(.tertiarySystemFill), in: Circle())
-                Text(label)
-                    .font(.footnote.weight(.medium))
-                    .foregroundStyle(.secondary)
+            VStack(spacing: 5) {
+                Image(systemName: icon)
+                    .font(.title2.weight(.semibold))
+                    .frame(height: 30)
+                Text(title)
+                    .font(.caption.weight(.semibold))
                     .lineLimit(1)
-                    .fixedSize()
+                    .minimumScaleFactor(0.8)
             }
-            .contentShape(Rectangle())
+            .frame(maxWidth: .infinity, minHeight: 58)
         }
-        .buttonStyle(PressScale())
-        .accessibilityLabel(label)
-    }
-}
-
-/// The stop button, like the system recorder: a red square in a ring.
-private struct StopControl: View {
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            VStack(spacing: 8) {
-                ZStack {
-                    Circle()
-                        .strokeBorder(Color.primary.opacity(0.85), lineWidth: 4)
-                        .frame(width: 80, height: 80)
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(Color.red)
-                        .frame(width: 32, height: 32)
-                }
-                Text("Arrêter")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.red)
-                    .lineLimit(1)
-                    .fixedSize()
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(PressScale())
-        .accessibilityLabel("Arrêter l'enregistrement")
-    }
-}
-
-private struct PressScale: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.92 : 1)
-            .opacity(configuration.isPressed ? 0.8 : 1)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
-    }
-}
-
-struct LevelMeter: View {
-    let level: Float
-
-    var body: some View {
-        GeometryReader { geometry in
-            HStack(spacing: 2) {
-                ForEach(0..<10, id: \.self) { index in
-                    RoundedRectangle(cornerRadius: 1.5)
-                        .fill(Float(index) / 10 < level ? color(index) : Color.secondary.opacity(0.2))
-                        .frame(width: (geometry.size.width - 18) / 10)
-                }
-            }
-        }
-        .animation(.linear(duration: 0.1), value: level)
-        .accessibilityHidden(true)
-    }
-
-    private func color(_ index: Int) -> Color {
-        index < 6 ? .green : (index < 8 ? .yellow : .red)
+        .buttonStyle(PressStyle())
     }
 }

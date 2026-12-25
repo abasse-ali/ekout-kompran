@@ -66,16 +66,19 @@ struct HubRootView: View {
 
     var body: some View {
         @Bindable var bindableHub = hub
-        Group {
+        ZStack {
+            Look.ground.ignoresSafeArea()
             switch hub.screen {
             case .launcher:
-                LauncherView()
+                LauncherView().transition(.opacity)
             case .ekout:
-                RootView()
+                RootView().transition(.opacity)
             case .webtrad:
-                WebTradScreen()
+                WebTradScreen().transition(.opacity)
             }
         }
+        .animation(.easeInOut(duration: 0.25), value: hub.screen)
+        .tint(.blue)
         .background(
             WindowGestureInstaller { hub.requestLauncher() }
                 .frame(width: 0, height: 0)
@@ -124,8 +127,8 @@ struct HubRootView: View {
         .overlay {
             if hub.isClosingWebTrad {
                 ProgressView("Fermeture de WebTrad…")
-                    .padding()
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+                    .padding(20)
+                    .glassEffect(.regular, in: .rect(cornerRadius: Look.corner))
             }
         }
     }
@@ -142,18 +145,18 @@ struct RootView: View {
     @Environment(RecordingController.self) private var recorder
     @Environment(Hub.self) private var hub
     @State private var path: [SessionRoute] = []
-    @State private var showSettings = false
+    @State private var settings: SettingsPage?
     @State private var showLive = false
 
     var body: some View {
         NavigationStack(path: $path) {
-            HomeView(showSettings: $showSettings, startRecording: { showLive = true })
+            HomeView(openSettings: { settings = $0 }, startRecording: { showLive = true })
                 .navigationDestination(for: SessionRoute.self) { route in
                     SessionDetailView(sessionID: route.id, search: route.search)
                 }
         }
-        .sheet(isPresented: $showSettings) {
-            SettingsView()
+        .sheet(item: $settings) { page in
+            SettingsView(page: page)
         }
         .fullScreenCover(isPresented: $showLive) {
             LiveView { finished in
@@ -167,8 +170,13 @@ struct RootView: View {
         .onChange(of: hub.wantsRecording, initial: true) { _, wanted in
             guard wanted else { return }
             hub.wantsRecording = false
-            showSettings = false
+            settings = nil
             showLive = true
+        }
+        .onChange(of: hub.wantsSession, initial: true) { _, wanted in
+            guard let wanted else { return }
+            hub.wantsSession = nil
+            path = [SessionRoute(id: wanted)]
         }
     }
 }
