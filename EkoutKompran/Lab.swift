@@ -84,6 +84,13 @@ enum Lab {
     /// WebTrad opened at launch: what its page says every second, a text read by the system, then closed and opened again.
     @MainActor
     static func watchWebTrad(_ hub: Hub) {
+        // The three-finger press, which a test cannot do.
+        if let delay = env["LAB_MENU_AFTER"].flatMap(Double.init) {
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(delay))
+                hub.requestLauncher()
+            }
+        }
         guard env["LAB_SCREEN"] == "webtrad" else { return }
         setvbuf(stdout, nil, _IOLBF, 0)
         let start = Date()

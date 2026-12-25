@@ -320,6 +320,34 @@ final class Screens: XCTestCase {
         }
     }
 
+    /// Back to the menu in the middle of a recording: it goes on, and the menu says so.
+    func testM_MenuWhileRecording() {
+        app.launchEnvironment["LAB_MENU_AFTER"] = "32"
+        openEkout()
+        app.buttons["Enregistrer"].firstMatch.tap()
+        allow(for: 8)
+        XCTAssertTrue(app.buttons["Arrêter l'enregistrement"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(button("WebTrad").waitForExistence(timeout: 40), "le menu revient")
+        pause(1.5)
+        shot("e-menu-pendant")
+        XCTAssertTrue(button("Revenir à l'enregistrement").exists, "le menu propose d'y revenir")
+        button("WebTrad").tap()
+        pause(1)
+        shot("e-webtrad-refus")
+        XCTAssertTrue(app.alerts.firstMatch.exists, "WebTrad ne s'ouvre pas pendant un enregistrement")
+        app.alerts.buttons["OK"].firstMatch.tap()
+        pause(0.5)
+        button("Revenir à l'enregistrement").tap()
+        XCTAssertTrue(app.buttons["Arrêter l'enregistrement"].firstMatch.waitForExistence(timeout: 10), "l'enregistrement est toujours là")
+        pause(1)
+        shot("e-direct-retour")
+        app.buttons["Arrêter l'enregistrement"].firstMatch.tap()
+        pause(1)
+        app.buttons["Arrêter et enregistrer"].firstMatch.tap()
+        XCTAssertTrue(app.segmentedControls.buttons["IA"].waitForExistence(timeout: 20), "l'enregistrement s'ouvre une fois arrêté")
+        shot("e-fini")
+    }
+
     func testF_WebTradThenShortcut() {
         app.launchEnvironment["LAB_SHORTCUT"] = "30"
         app.launch()
