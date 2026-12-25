@@ -97,6 +97,7 @@ struct SettingsView: View {
             content.toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Fermer", systemImage: "xmark") { close() }
+                        .tint(.primary)
                 }
             }
         }

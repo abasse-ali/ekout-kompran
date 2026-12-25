@@ -12,6 +12,7 @@ struct HomeView: View {
     @State private var pendingDelete: RecordingSession?
     @State private var showImporter = false
     @State private var query = ""
+    @State private var isSearchOpen = false
     @State private var hits: [SessionSearch.Hit] = []
     /// The words `hits` were found for: "no result" is not said before the search is done.
     @State private var searched = ""
@@ -34,6 +35,9 @@ struct HomeView: View {
             }
         }
         .listSectionSpacing(20)
+        // Kept by hand: without a line to show, the list would turn white.
+        .scrollContentBackground(.hidden)
+        .background(Look.ground)
         .overlay {
             if isSearching, hits.isEmpty, searched == query {
                 ContentUnavailableView.search(text: query)
@@ -42,6 +46,7 @@ struct HomeView: View {
         // At the top: the bottom of the screen belongs to the two buttons.
         .searchable(
             text: $query,
+            isPresented: $isSearchOpen,
             placement: .navigationBarDrawer(displayMode: store.sessions.count > 2 ? .always : .automatic),
             prompt: "Titre ou mots prononcés")
         .task(id: Search(query: query, revision: isSearching ? store.revision : 0)) {
@@ -58,12 +63,17 @@ struct HomeView: View {
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 Button("Mes Applis", systemImage: "square.grid.2x2") { hub.requestLauncher() }
+                    .tint(.primary)
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Réglages", systemImage: "gearshape") { openSettings(.all) }
+                    .tint(.primary)
             }
         }
-        .safeAreaBar(edge: .bottom) { actions }
+        .safeAreaBar(edge: .bottom) {
+            // The place goes to what is found.
+            if !isSearchOpen { actions }
+        }
         .fileImporter(
             isPresented: $showImporter,
             allowedContentTypes: AudioImporter.contentTypes,
@@ -106,6 +116,7 @@ struct HomeView: View {
                     showImporter = true
                 } label: {
                     label("Importer", "square.and.arrow.down")
+                        .foregroundStyle(Color.primary)
                 }
                 .buttonStyle(.glass)
 
@@ -255,6 +266,7 @@ struct SessionRow: View {
                 Text(session.title)
                     .font(.body.weight(.semibold))
                     .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
                 Text(detail)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)

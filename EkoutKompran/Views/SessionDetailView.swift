@@ -60,6 +60,7 @@ struct SessionDetailView: View {
             }
             ToolbarItem(placement: .topBarTrailing) {
                 menu(session)
+                    .tint(.primary)
             }
         }
         .onAppear { player.load(store.audioURL(for: session)) }

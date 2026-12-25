@@ -10,9 +10,9 @@ struct AIPane: View {
     @Environment(AppSettings.self) private var settings
     @State private var question = ""
     @State private var showKey = false
-    @FocusState private var isAsking: Bool
 
     private var job: AIJob? { ai.jobs[session.id] }
+    private var trouble: AITrouble? { ai.troubles[session.id] }
     /// The app was closed, or the answer refused, before it came.
     private var isLeftUnanswered: Bool { job == nil && session.chat.last?.isUser == true }
 
@@ -26,7 +26,7 @@ struct AIPane: View {
                     if let job, job.kind != .answer {
                         JobCard(title: job.kind.title, job: job) { ai.cancel(session.id) }
                     }
-                    if let error = ai.errors[session.id] { trouble(error) }
+                    if let trouble, trouble.kind != .answer { card(trouble) }
                     ForEach(session.documents) { document in
                         DocumentCard(document: document, session: session) {
                             withAnimation { ai.deleteDocument(document.id, in: session.id) }
@@ -41,6 +41,10 @@ struct AIPane: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .onChange(of: session.chat.count) {
+                withAnimation { proxy.scrollTo("end", anchor: .bottom) }
+            }
+            .onChange(of: trouble) {
+                guard trouble?.kind == .answer else { return }
                 withAnimation { proxy.scrollTo("end", anchor: .bottom) }
             }
         }
@@ -63,13 +67,13 @@ struct AIPane: View {
         .card()
     }
 
-    private func trouble(_ error: String) -> some View {
+    private func card(_ trouble: AITrouble) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            TroubleLabel(text: error)
+            TroubleLabel(text: trouble.message)
             HStack(spacing: 20) {
-                Button("Réessayer") { ai.retry(session.id) }
+                Button("Réessayer") { ai.generate(trouble.kind, for: session.id) }
                     .fontWeight(.semibold)
-                Button("Fermer") { ai.dismissError(session.id) }
+                Button("Fermer") { ai.dismissTrouble(session.id) }
             }
             .font(.subheadline)
         }
@@ -88,7 +92,7 @@ struct AIPane: View {
                     Button("Effacer") {
                         withAnimation {
                             ai.clearChat(session.id)
-                            ai.dismissError(session.id)
+                            ai.dismissTrouble(session.id)
                         }
                     }
                     .font(.subheadline)
@@ -101,8 +105,10 @@ struct AIPane: View {
             }
             if let job, job.kind == .answer {
                 JobCard(title: nil, job: job) { ai.cancel(session.id) }
-            } else if isLeftUnanswered, ai.errors[session.id] == nil {
-                Button("Redemander la réponse", systemImage: "arrow.clockwise") { ai.retry(session.id) }
+            } else if let trouble, trouble.kind == .answer {
+                card(trouble)
+            } else if isLeftUnanswered {
+                Button("Redemander la réponse", systemImage: "arrow.clockwise") { ai.generate(.answer, for: session.id) }
                     .font(.subheadline)
                     .padding(.horizontal, 4)
             }
@@ -117,7 +123,6 @@ struct AIPane: View {
         HStack(alignment: .bottom, spacing: 4) {
             TextField("Pose une question, demande un texte…", text: $question, axis: .vertical)
                 .lineLimit(1...5)
-                .focused($isAsking)
                 .submitLabel(.send)
                 .onSubmit(send)
                 .padding(.leading, 18)
@@ -140,7 +145,8 @@ struct AIPane: View {
         guard canSend else { return }
         let text = question.trimmingCharacters(in: .whitespacesAndNewlines)
         question = ""
-        isAsking = false
+        // The keyboard leaves its place to the answer.
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         ai.ask(text, for: session.id)
     }
 }
@@ -274,6 +280,7 @@ private struct DocumentCard: View {
             }
             .labelStyle(.iconOnly)
             .font(.body.weight(.medium))
+            .tint(.primary)
             if isOpen {
                 Divider()
                 MarkdownView(text: document.content)

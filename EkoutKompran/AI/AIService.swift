@@ -9,14 +9,18 @@ struct AIJob: Equatable {
     var thinking = false
 }
 
+/// Why a text did not come, and which one it was: to say it in the right place, and to ask again.
+struct AITrouble: Equatable {
+    let kind: AIKind
+    let message: String
+}
+
 /// Summaries, reports, study sheets and free questions, written by a model of the NVIDIA API catalog.
 @MainActor
 @Observable
 final class AIService {
     private(set) var jobs: [UUID: AIJob] = [:]
-    private(set) var errors: [UUID: String] = [:]
-    /// What was asked when it failed, to ask it again without typing anything.
-    @ObservationIgnored private var failed: [UUID: AIKind] = [:]
+    private(set) var troubles: [UUID: AITrouble] = [:]
 
     private let store: SessionStore
     private let settings: AppSettings
@@ -32,6 +36,7 @@ final class AIService {
         self.background = ContinuedWork(name: "ai")
     }
 
+    /// Also asks again for what failed: the question is still in the chat.
     func generate(_ kind: AIKind, for id: UUID) {
         start(kind: kind, id: id)
     }
@@ -52,14 +57,8 @@ final class AIService {
         start(kind: .answer, id: id)
     }
 
-    /// Asks again what failed, or the last question if it never got an answer.
-    func retry(_ id: UUID) {
-        start(kind: failed[id] ?? .answer, id: id)
-    }
-
-    func dismissError(_ id: UUID) {
-        errors[id] = nil
-        failed[id] = nil
+    func dismissTrouble(_ id: UUID) {
+        troubles[id] = nil
     }
 
     func cancel(_ id: UUID) {
@@ -74,15 +73,15 @@ final class AIService {
 
     private func start(kind: AIKind, id: UUID) {
         guard jobs[id] == nil else { return }
-        dismissError(id)
+        dismissTrouble(id)
         guard settings.hasAPIKey else {
-            fail(id, kind, "Ajoute d'abord ta clé API NVIDIA (gratuite).")
+            troubles[id] = AITrouble(kind: kind, message: "Ajoute d'abord ta clé API NVIDIA (gratuite).")
             return
         }
         guard let session = store.session(id) else { return }
         let transcript = TranscriptFormatter.forAI(session)
         guard !transcript.isEmpty else {
-            fail(id, kind, "Il n'y a pas encore de texte à lire dans cet enregistrement.")
+            troubles[id] = AITrouble(kind: kind, message: "Il n'y a pas encore de texte à lire dans cet enregistrement.")
             return
         }
         jobs[id] = AIJob(kind: kind)
@@ -105,19 +104,14 @@ final class AIService {
             } catch let error as URLError where error.code == .cancelled {
                 // Stopped by the user.
             } catch let error as URLError {
-                self.fail(id, kind, "Problème de connexion : \(error.localizedDescription)")
+                self.troubles[id] = AITrouble(kind: kind, message: "Problème de connexion : \(error.localizedDescription)")
             } catch {
-                self.fail(id, kind, error.localizedDescription)
+                self.troubles[id] = AITrouble(kind: kind, message: error.localizedDescription)
             }
             self.jobs[id] = nil
             self.tasks[id] = nil
             if self.jobs.isEmpty { self.background.end(success: true) }
         }
-    }
-
-    private func fail(_ id: UUID, _ kind: AIKind, _ message: String) {
-        errors[id] = message
-        failed[id] = kind
     }
 
     /// A text, and the model that wrote it.
