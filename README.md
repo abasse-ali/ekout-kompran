@@ -63,7 +63,7 @@ Ensuite, AltStore renouvelle l'app en arrière-plan quand il le peut. Pour le fa
 
 En cas de blocage :
 - Aucune ligne d'AltStore sous « Autres appareils » : activer AltStore dans *Réglages → Confidentialité et sécurité → Réseau local*, couper tout autre VPN, relancer *Set up Remote AltServer* et rester sur la page Mode développeur. Si rien ne vient, redémarrer l'iPhone.
-- Erreur 503 ou -22410 à la connexion : prendre un autre serveur dans *Settings → Remote AltServer → Choose Server*.
+- Erreur -29004, -22410 ou 503 à la connexion : dans *Settings*, sous *REMOTE ALTSERVER*, toucher *Server*, choisir un autre serveur, puis se reconnecter. Réessayer sans en changer ne sert à rien : c'est ce changement qui donne à AltStore une nouvelle identité. Depuis le 20 décembre 2026 environ, Apple en refuse à peu près une sur deux (-29004) : il faut souvent plusieurs essais. Éviter les serveurs *jkcoxson*, dont le profil est refusé (constaté le 25 décembre 2026).
 
 À savoir :
 - AltStore signe avec son propre certificat : les autres apps installées avec Sideloadly cesseront sans doute de s'ouvrir tant qu'elles n'auront pas été réinstallées ; leurs données restent.
